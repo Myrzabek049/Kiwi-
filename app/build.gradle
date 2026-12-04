@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace 'com.snezhok.app'
+    namespace 'com.kiwi.app'
     compileSdk 34
 
     defaultConfig {
-        applicationId 'com.snezhok.app'
+        applicationId 'com.kiwi.app'
         minSdk 26
         targetSdk 34
         versionCode 1

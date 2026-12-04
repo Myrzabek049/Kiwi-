@@ -1,0 +1,784 @@
+package com.kiwi.app;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.WallpaperManager;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** The app's only screen: season, toggles, effect settings, wallpaper and radio. Built in code. */
+public class MainActivity extends Activity
+        implements SharedPreferences.OnSharedPreferenceChangeListener, RadioService.Listener {
+
+    public static final String EXTRA_START_SNOW = "start_snow";
+
+    private static final int BG = 0xFF0E1424;
+    private static final int CARD = 0xFF182136;
+    private static final int CARD_ON = 0xFF1D3150;
+    private static final int STROKE = 0xFF2A3858;
+    private static final int TEXT = 0xFFEAF1FF;
+    private static final int SUB = 0xFF8F9BB8;
+    private static final int ACCENT = 0xFF7FB8FF;
+
+    private static final int REQ_LOCATION = 10;
+    private static final int REQ_NOTIF = 11;
+
+    private SharedPreferences prefs;
+    private float dp;
+    private boolean pendingOverlayStart;
+
+    private final FrameLayout[] pages = new FrameLayout[4];
+    private final TextView[] tabs = new TextView[4];
+    private SnowView heroSnow;
+    private Button heroButton;
+    private TextView weatherText;
+    private final List<Runnable> refreshers = new ArrayList<>();
+    private LinearLayout stationList;
+    private TextView radioStatus;
+    private LinearLayout sleepRow;
+
+    // ------------------------------------------------------------------ lifecycle
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = Prefs.get(this);
+        dp = getResources().getDisplayMetrics().density;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+
+        FrameLayout content = new FrameLayout(this);
+        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
+        pages[0] = page(buildHome());
+        pages[1] = page(buildEffects());
+        pages[2] = page(buildWallpaper());
+        pages[3] = page(buildRadio());
+        for (FrameLayout p : pages) content.addView(p);
+        root.addView(buildTabBar());
+        setContentView(root);
+
+        selectTab(getIntent().getIntExtra("tab", 0));
+        prefs.registerOnSharedPreferenceChangeListener(this);
+        RadioService.addListener(this);
+        askNotificationPermission();
+        handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent.hasExtra("tab")) selectTab(intent.getIntExtra("tab", 0));
+        handleIntent(intent);
+    }
+
+    private void handleIntent(Intent i) {
+        if (i.getBooleanExtra(EXTRA_START_SNOW, false)) {
+            i.removeExtra(EXTRA_START_SNOW);
+            setSnow(true);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingOverlayStart) {
+            pendingOverlayStart = false;
+            if (Settings.canDrawOverlays(this)) setSnow(true);
+            else toast("Без разрешения «Поверх других приложений» снег не сможет идти по экрану");
+        }
+        if (Prefs.bool(prefs, Prefs.WEATHER_ON) && isWeatherStale()) Weather.refresh(this, null);
+        refreshAll();
+        if (heroSnow != null) heroSnow.start();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (heroSnow != null) heroSnow.stop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        prefs.unregisterOnSharedPreferenceChangeListener(this);
+        RadioService.removeListener(this);
+        super.onDestroy();
+    }
+
+    @Override
+    public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+        if (heroSnow != null) Prefs.applyTo(heroSnow.engine, p, false);
+        refreshAll();
+    }
+
+    @Override
+    public void onRadioState() {
+        runOnUiThread(this::refreshAll);
+    }
+
+    private void refreshAll() {
+        for (Runnable r : refreshers) r.run();
+    }
+
+    private boolean isWeatherStale() {
+        return System.currentTimeMillis() - prefs.getLong(Prefs.W_TIME, 0) > 30 * 60 * 1000L;
+    }
+
+    // ------------------------------------------------------------------ snow on/off
+
+    private void setSnow(boolean on) {
+        if (!on) {
+            OverlayService.stop(this);
+            refreshAll();
+            return;
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Нужно разрешение")
+                    .setMessage("Чтобы снег шёл поверх всех приложений, разрешите Kiwi "
+                            + "«Показывать поверх других приложений». Нажатия будут проходить сквозь снег.")
+                    .setPositiveButton("Открыть настройки", (d, w) -> {
+                        pendingOverlayStart = true;
+                        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName())));
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+            return;
+        }
+        try {
+            OverlayService.start(this);
+        } catch (Exception e) {
+            toast("Не удалось запустить снег: " + e.getMessage());
+        }
+        // The service flips its state a moment later.
+        getWindow().getDecorView().postDelayed(this::refreshAll, 300);
+    }
+
+    private void askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+        }
+    }
+
+    // ------------------------------------------------------------------ home
+
+    private View buildHome() {
+        LinearLayout col = column();
+
+        TextView brand = text("Kiwi", 15, ACCENT, true);
+        brand.setLetterSpacing(0.15f);
+        col.addView(brand, margins(-1, -2, 4, 4, 4, 10));
+
+        // season picker
+        LinearLayout seasons = new LinearLayout(this);
+        for (Season s : Season.values()) {
+            TextView chip = chip(s.ready ? s.title : s.title + " · скоро", false);
+            chip.setOnClickListener(v -> {
+                if (s.ready) prefs.edit().putString(Prefs.SEASON, s.name()).apply();
+                else toast(s.title + " появится в следующих версиях: " + s.description.toLowerCase());
+            });
+            refreshers.add(() -> styleChip(chip, Season.current(prefs) == s, s.ready ? s.accent : SUB));
+            seasons.addView(chip, margins(-2, -2, 0, 0, 8, 0));
+        }
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.addView(seasons);
+        col.addView(hs, margins(-1, -2, 0, 0, 0, 14));
+
+        // hero card with a live preview
+        FrameLayout hero = new FrameLayout(this);
+        hero.setClipToOutline(true);
+        GradientDrawable heroBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFF243A6E, 0xFF15213F});
+        heroBg.setCornerRadius(22 * dp);
+        hero.setBackground(heroBg);
+        heroSnow = new SnowView(this);
+        Prefs.applyTo(heroSnow.engine, prefs, false);
+        heroSnow.engine.density = 0.9f;
+        heroSnow.engine.maxDriftDp = 26f;
+        hero.addView(heroSnow, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout heroText = column();
+        heroText.setPadding(px(20), px(20), px(20), px(20));
+        TextView title = text(Season.WINTER.title, 36, Color.WHITE, true);
+        heroText.addView(title);
+        TextView sub = text(Season.WINTER.description, 14, 0xFFC9D6F0, false);
+        heroText.addView(sub, margins(-1, -2, 0, 4, 60, 0));
+        View spacer = new View(this);
+        heroText.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
+        heroButton = new Button(this);
+        heroButton.setAllCaps(false);
+        heroButton.setTextSize(16);
+        heroButton.setTypeface(Typeface.DEFAULT_BOLD);
+        heroButton.setOnClickListener(v -> setSnow(!OverlayService.isRunning()));
+        heroText.addView(heroButton, new LinearLayout.LayoutParams(-1, px(52)));
+        hero.addView(heroText, new FrameLayout.LayoutParams(-1, -1));
+        refreshers.add(() -> {
+            boolean on = OverlayService.isRunning();
+            heroButton.setText(on ? "Остановить снег" : "Включить снег на экране");
+            heroButton.setTextColor(on ? TEXT : 0xFF0E1424);
+            heroButton.setBackground(round(on ? 0x33FFFFFF : Color.WHITE, 16, 0));
+        });
+        col.addView(hero, new LinearLayout.LayoutParams(-1, px(260)));
+
+        // what is on
+        col.addView(text("Что включено", 20, TEXT, true), margins(-1, -2, 2, 24, 0, 2));
+        col.addView(text("Нажми на плитку, чтобы включить или выключить. Подробные настройки — в разделе «Эффекты».",
+                13, SUB, false), margins(-1, -2, 2, 2, 0, 12));
+
+        LinearLayout grid = column();
+        addTileRow(grid,
+                tile("❄", "Снег на экране", () -> "Поверх всех приложений",
+                        OverlayService::isRunning, () -> setSnow(!OverlayService.isRunning())),
+                tile("☁", "Погода как на улице",
+                        () -> Prefs.bool(prefs, Prefs.WEATHER_ON) ? Weather.summary(prefs) : "Снег по реальной погоде",
+                        () -> Prefs.bool(prefs, Prefs.WEATHER_ON), this::toggleWeather));
+        addTileRow(grid,
+                tile("▁", "Сугробы", () -> "Копятся внизу экрана",
+                        () -> Prefs.bool(prefs, Prefs.DRIFTS_ON), () -> toggle(Prefs.DRIFTS_ON)),
+                tile("⌂", "Снег на шторке", () -> "Шапка снега и сосульки сверху",
+                        () -> Prefs.bool(prefs, Prefs.LEDGE_ON), () -> toggle(Prefs.LEDGE_ON)));
+        addTileRow(grid,
+                tile("🐈", "Котик", () -> "Гуляет по сугробам",
+                        () -> Prefs.bool(prefs, Prefs.CAT_ON), () -> toggle(Prefs.CAT_ON)),
+                tile("📳", "Движение", () -> "Наклон — ветер, встряска — сдуть снег",
+                        () -> Prefs.bool(prefs, Prefs.MOTION_ON), () -> toggle(Prefs.MOTION_ON)));
+        col.addView(grid);
+
+        // weather card
+        LinearLayout wc = card();
+        wc.addView(text("Погода", 17, TEXT, true));
+        weatherText = text("", 14, SUB, false);
+        wc.addView(weatherText, margins(-1, -2, 0, 4, 0, 10));
+        refreshers.add(() -> weatherText.setText(Weather.summary(prefs)
+                + (Prefs.bool(prefs, Prefs.WEATHER_ON) ? "" : "\nВключите «Погода как на улице», чтобы снег повторял погоду")));
+        LinearLayout wb = new LinearLayout(this);
+        wb.addView(smallButton("Моё место", v -> detectLocation()), new LinearLayout.LayoutParams(0, -2, 1f));
+        wb.addView(smallButton("Выбрать город", v -> askCity()), margins(0, -2, 8, 0, 0, 0, 1f));
+        wb.addView(smallButton("Обновить", v -> refreshWeather()), margins(0, -2, 8, 0, 0, 0, 1f));
+        wc.addView(wb);
+        col.addView(wc, margins(-1, -2, 0, 8, 0, 0));
+
+        TextView tip = text("Совет: добавьте плитку «Снег» в шторку уведомлений, чтобы включать снег одним касанием.",
+                12, SUB, false);
+        col.addView(tip, margins(-1, -2, 4, 16, 4, 8));
+        return col;
+    }
+
+    private void toggle(String key) {
+        prefs.edit().putBoolean(key, !Prefs.bool(prefs, key)).apply();
+    }
+
+    private void toggleWeather() {
+        boolean on = !Prefs.bool(prefs, Prefs.WEATHER_ON);
+        prefs.edit().putBoolean(Prefs.WEATHER_ON, on).apply();
+        if (on) {
+            if (Prefs.hasLocation(prefs)) refreshWeather();
+            else detectLocation();
+        }
+    }
+
+    private void detectLocation() {
+        if (!Weather.hasLocationPermission(this)) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
+            return;
+        }
+        toast("Определяю местоположение…");
+        Weather.detectLocation(this, this::onWeatherDone);
+    }
+
+    private void refreshWeather() {
+        toast("Обновляю погоду…");
+        Weather.refresh(this, this::onWeatherDone);
+    }
+
+    private void onWeatherDone(String error) {
+        if (error != null) {
+            toast(error);
+            if (!Prefs.hasLocation(prefs)) askCity();
+        }
+        refreshAll();
+    }
+
+    private void askCity() {
+        EditText input = new EditText(this);
+        input.setHint("Например, Бишкек");
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        input.setSingleLine(true);
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(px(20), px(8), px(20), 0);
+        box.addView(input);
+        new AlertDialog.Builder(this)
+                .setTitle("Ваш город")
+                .setView(box)
+                .setPositiveButton("Готово", (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) return;
+                    toast("Ищу «" + name + "»…");
+                    Weather.setCity(this, name, err -> {
+                        if (err != null) toast(err);
+                        else prefs.edit().putBoolean(Prefs.WEATHER_ON, true).apply();
+                        refreshAll();
+                    });
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == REQ_LOCATION) {
+            if (results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                Weather.detectLocation(this, this::onWeatherDone);
+            } else {
+                askCity();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ effects
+
+    private View buildEffects() {
+        LinearLayout col = column();
+        col.addView(text("Эффекты", 28, TEXT, true), margins(-1, -2, 2, 4, 0, 4));
+        col.addView(text("Изменения сразу видны на экране.", 13, SUB, false), margins(-1, -2, 2, 0, 0, 12));
+
+        LinearLayout c = card();
+        c.addView(slider("Сила снегопада", Prefs.INTENSITY, 0, 100, v -> v + "%"));
+        c.addView(slider("Размер снежинок", Prefs.SIZE, 0, 100, v -> v < 33 ? "мелкие" : v < 66 ? "средние" : "крупные"));
+        c.addView(slider("Скорость падения", Prefs.SPEED, 0, 100, v -> v < 33 ? "медленно" : v < 66 ? "обычно" : "быстро"));
+        c.addView(slider("Ветер", Prefs.WIND, 0, 100,
+                v -> v == 50 ? "штиль" : (v < 50 ? "← влево " + (50 - v) * 2 + "%" : "вправо " + (v - 50) * 2 + "% →")));
+        c.addView(slider("Яркость снега", Prefs.OPACITY, 20, 100, v -> v + "%"));
+        col.addView(c);
+
+        LinearLayout s = card();
+        s.addView(toggleRow("Сугробы внизу экрана", Prefs.DRIFTS_ON));
+        s.addView(toggleRow("Снег и сосульки под строкой состояния", Prefs.LEDGE_ON));
+        s.addView(toggleRow("Котик", Prefs.CAT_ON));
+        s.addView(toggleRow("Наклон и встряска телефона", Prefs.MOTION_ON));
+        s.addView(toggleRow("Плавность 60 FPS (тратит больше батареи)", Prefs.FPS60));
+        col.addView(s, margins(-1, -2, 0, 12, 0, 0));
+
+        Button shake = smallButton("Стряхнуть сугробы", v -> {
+            if (OverlayService.isRunning()) OverlayService.shakeOff();
+            else toast("Сначала включите снег");
+        });
+        col.addView(shake, margins(-1, px(48), 0, 12, 0, 8));
+        return col;
+    }
+
+    private interface Label {
+        String of(int v);
+    }
+
+    private View slider(String title, String key, int min, int max, Label label) {
+        LinearLayout box = column();
+        LinearLayout head = new LinearLayout(this);
+        head.addView(text(title, 15, TEXT, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView value = text("", 14, ACCENT, false);
+        head.addView(value);
+        box.addView(head);
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(max - min);
+        int cur = Prefs.num(prefs, key);
+        bar.setProgress(cur - min);
+        value.setText(label.of(cur));
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
+                value.setText(label.of(p + min));
+                if (fromUser) prefs.edit().putInt(key, p + min).apply();
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override public void onStopTrackingTouch(SeekBar sb) {}
+        });
+        box.addView(bar, margins(-1, -2, 0, 4, 0, 14));
+        return box;
+    }
+
+    private View toggleRow(String title, String key) {
+        Switch sw = new Switch(this);
+        sw.setText(title);
+        sw.setTextColor(TEXT);
+        sw.setTextSize(15);
+        sw.setPadding(0, px(10), 0, px(10));
+        sw.setOnCheckedChangeListener((b, checked) -> {
+            if (checked != Prefs.bool(prefs, key)) prefs.edit().putBoolean(key, checked).apply();
+        });
+        refreshers.add(() -> {
+            boolean v = Prefs.bool(prefs, key);
+            if (sw.isChecked() != v) sw.setChecked(v);
+        });
+        return sw;
+    }
+
+    // ------------------------------------------------------------------ wallpaper
+
+    private View buildWallpaper() {
+        LinearLayout col = column();
+        col.addView(text("Живые обои", 28, TEXT, true), margins(-1, -2, 2, 4, 0, 4));
+        col.addView(text("Ночной зимний городок: снег идёт прямо на обоях, растут сугробы, "
+                + "гуляет котик. Настройки снега общие с разделом «Эффекты».", 13, SUB, false), margins(-1, -2, 2, 0, 0, 12));
+
+        FrameLayout preview = new FrameLayout(this);
+        GradientDrawable frame = new GradientDrawable();
+        frame.setCornerRadius(22 * dp);
+        frame.setColor(0xFF000000);
+        preview.setBackground(frame);
+        preview.setClipToOutline(true);
+        SnowView wp = new SnowView(this) {
+            private final WinterScene scene = new WinterScene();
+
+            @Override
+            protected void onSizeChanged(int w, int h, int ow, int oh) {
+                super.onSizeChanged(w, h, ow, oh);
+                if (w > 0 && h > 0) setBackgroundBitmap(scene.bitmap(w, h, dp * 0.7f));
+            }
+        };
+        Prefs.applyTo(wp.engine, prefs, false);
+        wp.engine.density = 0.6f;
+        wp.engine.maxDriftDp = 30f;
+        refreshers.add(() -> Prefs.applyTo(wp.engine, prefs, false));
+        preview.addView(wp, new FrameLayout.LayoutParams(-1, -1));
+        col.addView(preview, new LinearLayout.LayoutParams(-1, px(380)));
+
+        Button set = bigButton("Установить живые обои");
+        set.setOnClickListener(v -> {
+            Intent i = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
+            i.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                    new ComponentName(this, SnowWallpaperService.class));
+            try {
+                startActivity(i);
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER));
+                } catch (Exception e2) {
+                    toast("Этот телефон не поддерживает живые обои");
+                }
+            }
+        });
+        col.addView(set, margins(-1, px(54), 0, 16, 0, 8));
+        return col;
+    }
+
+    // ------------------------------------------------------------------ radio
+
+    private View buildRadio() {
+        LinearLayout col = column();
+        col.addView(text("Интернет-радио", 28, TEXT, true), margins(-1, -2, 2, 4, 0, 4));
+        col.addView(text("Музыка играет в фоне, даже когда приложение закрыто.", 13, SUB, false),
+                margins(-1, -2, 2, 0, 0, 12));
+
+        LinearLayout now = card();
+        radioStatus = text("", 15, TEXT, true);
+        now.addView(radioStatus);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        Button stop = smallButton("Стоп", v -> RadioService.stop(this));
+        row.addView(stop, new LinearLayout.LayoutParams(-2, -2));
+        now.addView(row, margins(-1, -2, 0, 10, 0, 0));
+
+        now.addView(text("Таймер сна", 13, SUB, false), margins(-1, -2, 0, 14, 0, 6));
+        sleepRow = new LinearLayout(this);
+        int[] mins = {0, 15, 30, 60};
+        for (int m : mins) {
+            TextView chip = chip(m == 0 ? "Выкл" : m + " мин", false);
+            chip.setOnClickListener(v -> {
+                RadioService.setSleepTimer(m);
+                if (m > 0 && RadioService.state() == RadioService.IDLE) toast("Таймер сработает, когда включите станцию");
+            });
+            chip.setTag(m);
+            sleepRow.addView(chip, margins(-2, -2, 0, 0, 8, 0));
+        }
+        now.addView(sleepRow);
+        col.addView(now);
+
+        stationList = column();
+        for (RadioService.Station s : RadioService.STATIONS) {
+            stationList.addView(stationRow(s.name, s.info, s.url), margins(-1, -2, 0, 8, 0, 0));
+        }
+        col.addView(stationList, margins(-1, -2, 0, 8, 0, 0));
+
+        LinearLayout custom = card();
+        custom.addView(text("Своя станция", 15, TEXT, true));
+        EditText url = new EditText(this);
+        url.setHint("https://… ссылка на поток");
+        url.setHintTextColor(SUB);
+        url.setTextColor(TEXT);
+        url.setSingleLine(true);
+        url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        url.setText(prefs.getString(Prefs.RADIO_CUSTOM, ""));
+        custom.addView(url);
+        custom.addView(smallButton("Играть", v -> {
+            String u = url.getText().toString().trim();
+            if (!u.startsWith("http")) {
+                toast("Вставьте ссылку на аудиопоток (http/https)");
+                return;
+            }
+            prefs.edit().putString(Prefs.RADIO_CUSTOM, u).apply();
+            RadioService.play(this, "Своя станция", u);
+        }), margins(-2, -2, 0, 6, 0, 0));
+        col.addView(custom, margins(-1, -2, 0, 12, 0, 8));
+
+        refreshers.add(this::refreshRadio);
+        return col;
+    }
+
+    private View stationRow(String name, String info, String url) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(16), px(12), px(16), px(12));
+        TextView icon = text("♪", 20, ACCENT, true);
+        row.addView(icon, margins(px(28), -2, 0, 0, 10, 0));
+        LinearLayout texts = column();
+        texts.addView(text(name, 15, TEXT, true));
+        texts.addView(text(info, 12, SUB, false));
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.setTag(url);
+        row.setOnClickListener(v -> {
+            if (url.equals(RadioService.currentUrl()) && RadioService.state() != RadioService.ERROR) {
+                RadioService.stop(this);
+            } else {
+                RadioService.play(this, name, url);
+            }
+        });
+        return row;
+    }
+
+    private void refreshRadio() {
+        if (radioStatus == null) return;
+        String name = RadioService.currentName();
+        switch (RadioService.state()) {
+            case RadioService.BUFFERING:
+                radioStatus.setText("Подключаюсь к «" + name + "»…");
+                break;
+            case RadioService.PLAYING:
+                radioStatus.setText("Играет: " + name);
+                break;
+            case RadioService.ERROR:
+                radioStatus.setText("Не удалось включить «" + name + "». Проверьте интернет или выберите другую станцию.");
+                break;
+            default:
+                radioStatus.setText("Выберите станцию");
+        }
+        String cur = RadioService.currentUrl();
+        for (int i = 0; i < stationList.getChildCount(); i++) {
+            View row = stationList.getChildAt(i);
+            boolean active = cur != null && cur.equals(row.getTag()) && RadioService.state() != RadioService.ERROR;
+            row.setBackground(round(active ? CARD_ON : CARD, 16, active ? ACCENT : STROKE));
+        }
+        long at = RadioService.sleepAt();
+        int left = at == 0 ? 0 : (int) Math.ceil((at - System.currentTimeMillis()) / 60000.0);
+        for (int i = 0; i < sleepRow.getChildCount(); i++) {
+            TextView chip = (TextView) sleepRow.getChildAt(i);
+            int m = (Integer) chip.getTag();
+            boolean sel = m == 0 ? at == 0 : (at != 0 && Math.abs(left - m) <= 1);
+            styleChip(chip, sel, ACCENT);
+        }
+    }
+
+    // ------------------------------------------------------------------ tabs
+
+    private View buildTabBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setBackgroundColor(0xFF121A2E);
+        bar.setPadding(px(6), px(6), px(6), px(8));
+        String[] names = {"❄\nГлавная", "🎛\nЭффекты", "🖼\nОбои", "♪\nРадио"};
+        for (int i = 0; i < 4; i++) {
+            TextView t = text(names[i], 12, SUB, false);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, px(6), 0, px(6));
+            int idx = i;
+            t.setOnClickListener(v -> selectTab(idx));
+            tabs[i] = t;
+            bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        return bar;
+    }
+
+    private void selectTab(int idx) {
+        if (idx < 0 || idx > 3) idx = 0;
+        for (int i = 0; i < 4; i++) {
+            pages[i].setVisibility(i == idx ? View.VISIBLE : View.GONE);
+            tabs[i].setTextColor(i == idx ? ACCENT : SUB);
+            tabs[i].setBackground(i == idx ? round(0x1F7FB8FF, 14, 0) : null);
+        }
+    }
+
+    // ------------------------------------------------------------------ tiles
+
+    private interface Text {
+        String get();
+    }
+
+    private interface Flag {
+        boolean get();
+    }
+
+    private View tile(String icon, String title, Text subtitle, Flag on, Runnable click) {
+        LinearLayout t = column();
+        t.setPadding(px(14), px(14), px(14), px(14));
+        t.setMinimumHeight(px(118));
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(text(icon, 20, ACCENT, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView badge = text("Вкл", 11, 0xFFCFE6FF, true);
+        badge.setPadding(px(8), px(2), px(8), px(2));
+        badge.setBackground(round(0xFF2D5A8C, 10, 0));
+        head.addView(badge);
+        t.addView(head);
+        t.addView(text(title, 15, TEXT, true), margins(-1, -2, 0, 10, 0, 2));
+        TextView sub = text("", 12, SUB, false);
+        t.addView(sub);
+        t.setOnClickListener(v -> {
+            click.run();
+            refreshAll();
+        });
+        refreshers.add(() -> {
+            boolean v = on.get();
+            badge.setVisibility(v ? View.VISIBLE : View.INVISIBLE);
+            t.setBackground(round(v ? CARD_ON : CARD, 18, v ? 0xFF3C6AA8 : STROKE));
+            sub.setText(subtitle.get());
+        });
+        return t;
+    }
+
+    private void addTileRow(LinearLayout parent, View a, View b) {
+        LinearLayout row = new LinearLayout(this);
+        row.addView(a, new LinearLayout.LayoutParams(0, -1, 1f));
+        row.addView(b, margins(0, -1, 10, 0, 0, 0, 1f));
+        parent.addView(row, margins(-1, -2, 0, 0, 0, 10));
+    }
+
+    // ------------------------------------------------------------------ view helpers
+
+    private FrameLayout page(View content) {
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.setClipToPadding(false);
+        sv.addView(content);
+        content.setPadding(px(16), px(16), px(16), px(16));
+        FrameLayout f = new FrameLayout(this);
+        f.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+        return f;
+    }
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = column();
+        c.setPadding(px(16), px(14), px(16), px(14));
+        c.setBackground(round(CARD, 18, STROKE));
+        return c;
+    }
+
+    private TextView text(String s, float sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private TextView chip(String s, boolean selected) {
+        TextView t = text(s, 13, TEXT, true);
+        t.setPadding(px(14), px(8), px(14), px(8));
+        styleChip(t, selected, ACCENT);
+        return t;
+    }
+
+    private void styleChip(TextView t, boolean selected, int accent) {
+        t.setTextColor(selected ? 0xFF0E1424 : (accent == SUB ? SUB : TEXT));
+        t.setBackground(round(selected ? accent : CARD, 50, selected ? 0 : STROKE));
+    }
+
+    private Button smallButton(String s, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setAllCaps(false);
+        b.setTextSize(13);
+        b.setTextColor(TEXT);
+        b.setBackground(round(0xFF24324F, 12, 0));
+        b.setPadding(px(12), 0, px(12), 0);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private Button bigButton(String s) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(0xFF0E1424);
+        b.setBackground(round(Color.WHITE, 16, 0));
+        return b;
+    }
+
+    private GradientDrawable round(int color, float radiusDp, int strokeColor) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radiusDp * dp);
+        if (strokeColor != 0) g.setStroke(Math.max(1, px(1)), strokeColor);
+        return g;
+    }
+
+    private LinearLayout.LayoutParams margins(int w, int h, int l, int t, int r, int b) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
+        p.setMargins(px(l), px(t), px(r), px(b));
+        return p;
+    }
+
+    private LinearLayout.LayoutParams margins(int w, int h, int l, int t, int r, int b, float weight) {
+        LinearLayout.LayoutParams p = margins(w, h, l, t, r, b);
+        p.weight = weight;
+        return p;
+    }
+
+    private int px(float dpValue) {
+        return Math.round(dpValue * dp);
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    }
+}

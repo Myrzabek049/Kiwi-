@@ -1,4 +1,4 @@
-package com.snezhok.app;
+package com.kiwi.app;
 
 import android.content.Context;
 import android.graphics.Bitmap;

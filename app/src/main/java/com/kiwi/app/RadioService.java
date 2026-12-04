@@ -1,4 +1,4 @@
-package com.snezhok.app;
+package com.kiwi.app;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -145,7 +145,7 @@ public class RadioService extends Service implements AudioManager.OnAudioFocusCh
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_snowflake)
                 .setContentTitle(title)
-                .setContentText("Снежок · интернет-радио")
+                .setContentText("Kiwi · интернет-радио")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .addAction(new Notification.Action.Builder(null, "Стоп", stop).build())

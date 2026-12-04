@@ -1,12 +1,13 @@
-package com.snezhok.app;
+package com.kiwi.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
 
 /** All user settings in one place, plus the mapping from settings (and weather) to the snow engine. */
 public final class Prefs {
-    public static final String FILE = "snezhok";
+    public static final String FILE = "kiwi";
 
+    public static final String SEASON = "season";
     public static final String SNOW_ON = "snow_on";
     public static final String WEATHER_ON = "weather_on";
     public static final String DRIFTS_ON = "drifts_on";

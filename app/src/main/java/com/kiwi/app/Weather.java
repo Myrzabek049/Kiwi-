@@ -1,4 +1,4 @@
-package com.snezhok.app;
+package com.kiwi.app;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -121,7 +121,7 @@ public final class Weather {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();
         con.setConnectTimeout(10000);
         con.setReadTimeout(10000);
-        con.setRequestProperty("User-Agent", "Snezhok-Android/1.0");
+        con.setRequestProperty("User-Agent", "Kiwi-Android/1.0");
         try {
             int code = con.getResponseCode();
             if (code != 200) throw new Exception("HTTP " + code);

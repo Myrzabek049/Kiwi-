@@ -1,4 +1,4 @@
-package com.snezhok.app;
+package com.kiwi.app;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -33,7 +33,7 @@ import android.view.WindowManager;
 public class OverlayService extends Service
         implements SharedPreferences.OnSharedPreferenceChangeListener, SensorEventListener {
 
-    public static final String ACTION_STOP = "com.snezhok.app.STOP_SNOW";
+    public static final String ACTION_STOP = "com.kiwi.app.STOP_SNOW";
     private static final String CHANNEL = "snow";
     private static final int NOTIF_ID = 1;
     private static final long WEATHER_EVERY_MS = 30 * 60 * 1000L;
@@ -125,7 +125,7 @@ public class OverlayService extends Service
         }
         // Android 12+ only lets touches pass through an overlay whose opacity is at most 0.8.
         lp.alpha = 0.8f;
-        lp.setTitle("Snezhok");
+        lp.setTitle("Kiwi");
         try {
             wm.addView(view, lp);
         } catch (Exception e) {
@@ -168,7 +168,7 @@ public class OverlayService extends Service
                 : "Снег идёт поверх всех приложений";
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_snowflake)
-                .setContentTitle("Снежок")
+                .setContentTitle("Kiwi")
                 .setContentText(text)
                 .setContentIntent(open)
                 .setOngoing(true)

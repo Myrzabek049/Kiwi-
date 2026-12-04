@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Снежок</string>
-    <string name="wallpaper_name">Снежок — зимняя ночь</string>
+    <string name="app_name">Kiwi</string>
+    <string name="wallpaper_name">Kiwi — зимняя ночь</string>
     <string name="wallpaper_description">Снегопад над зимним городком, сугробы растут прямо на обоях</string>
     <string name="tile_label">Снег</string>
 </resources>
