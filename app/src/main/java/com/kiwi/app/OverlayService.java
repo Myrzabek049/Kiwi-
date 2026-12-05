@@ -36,7 +36,8 @@ import java.util.Set;
  * Runs as a foreground service so the system does not kill it.
  */
 public class OverlayService extends Service
-        implements SharedPreferences.OnSharedPreferenceChangeListener, SensorEventListener {
+        implements SharedPreferences.OnSharedPreferenceChangeListener, SensorEventListener,
+        IconSurfaces.Listener {
 
     public static final String ACTION_STOP = "com.kiwi.app.STOP_SNOW";
     private static final String CHANNEL = "snow";
@@ -171,11 +172,33 @@ public class OverlayService extends Service
         usage = (UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
         launchers = AppFilter.launchers(this);
         handler.post(foregroundTick);
+        IconSurfaces.setListener(this);
+    }
+
+    @Override
+    public void onIcons(java.util.List<android.graphics.RectF> rects, java.util.List<String> keys, boolean stable) {
+        if (view == null) return;
+        if (!stable || rects.isEmpty()) {
+            view.engine.icons.hide();
+            return;
+        }
+        int[] loc = new int[2];
+        view.getLocationOnScreen(loc);
+        for (android.graphics.RectF r : rects) r.offset(-loc[0], -loc[1]);
+        view.engine.icons.setIcons(rects, keys);
     }
 
     private void checkForeground() {
         if (view == null) return;
-        if (!Prefs.bool(prefs, Prefs.APP_FILTER_ON) || !AppFilter.hasUsageAccess(this)) {
+        if (!Prefs.bool(prefs, Prefs.APP_FILTER_ON)) {
+            setSnowVisible(true);
+            return;
+        }
+        if (IconSurfaces.connected && IconSurfaces.foreground != null) {
+            setSnowVisible(AppFilter.snowAllowedIn(this, prefs, launchers, IconSurfaces.foreground));
+            return;
+        }
+        if (!AppFilter.hasUsageAccess(this)) {
             setSnowVisible(true);
             return;
         }
@@ -339,6 +362,7 @@ public class OverlayService extends Service
     @Override
     public void onDestroy() {
         instance = null;
+        IconSurfaces.setListener(null);
         handler.removeCallbacksAndMessages(null);
         stopSensors();
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this);

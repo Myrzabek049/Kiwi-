@@ -4,4 +4,6 @@
     <string name="wallpaper_name">Kiwi — зимняя ночь</string>
     <string name="wallpaper_description">Снегопад над зимним городком, сугробы растут прямо на обоях</string>
     <string name="tile_label">Снег</string>
+    <string name="a11y_label">Kiwi — снег на иконках</string>
+    <string name="a11y_description">Kiwi узнаёт, где на рабочем столе стоят иконки приложений, чтобы на них копились снег и сосульки, и какое приложение открыто, чтобы прятать снег в приложениях и играх. Kiwi не читает текст на экране, ничего не нажимает и никуда не отправляет данные.</string>
 </resources>

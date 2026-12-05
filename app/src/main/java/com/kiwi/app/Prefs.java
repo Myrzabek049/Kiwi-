@@ -11,6 +11,9 @@ public final class Prefs {
     public static final String SNOW_ON = "snow_on";
     public static final String APP_FILTER_ON = "app_filter_on";
     public static final String ALLOWED_APPS = "allowed_apps";
+    public static final String ICONS_ON = "icons_on";
+    public static final String ICON_DEBUG = "icon_debug";
+    public static final String ICON_OFFSET = "icon_offset"; // 0..100, 50 = no shift
     public static final String WEATHER_ON = "weather_on";
     public static final String DRIFTS_ON = "drifts_on";
     public static final String LEDGE_ON = "ledge_on";
@@ -49,6 +52,7 @@ public final class Prefs {
             case CAT_ON:
             case MOTION_ON:
             case APP_FILTER_ON:
+            case ICONS_ON:
                 def = true;
                 break;
             default:
@@ -85,6 +89,7 @@ public final class Prefs {
         e.driftsEnabled = bool(p, DRIFTS_ON);
         e.ledgeEnabled = forOverlay && bool(p, LEDGE_ON);
         e.catEnabled = bool(p, CAT_ON);
+        e.icons.debug = forOverlay && bool(p, ICON_DEBUG);
         e.mode = SnowEngine.MODE_SNOW;
         e.weatherWind = 0f;
         e.meltRate = 0f;

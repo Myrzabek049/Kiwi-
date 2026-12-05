@@ -73,6 +73,7 @@ public final class SnowEngine {
     private final Path edgePath = new Path();
 
     private final Cat cat;
+    public final IconSnow icons;
 
     public SnowEngine(float dp) {
         this.dp = dp;
@@ -86,6 +87,7 @@ public final class SnowEngine {
         edgePaint.setColor(0xFF9DB4D3);
         iciclePaint.setColor(0xFFE4F1FF);
         cat = new Cat(dp);
+        icons = new IconSnow(dp);
     }
 
     public int width() { return w; }
@@ -211,6 +213,11 @@ public final class SnowEngine {
                 }
             }
 
+            if (mode == MODE_SNOW && icons.catchFlake(fx[i], prevY, fy[i], fr[i], rnd)) {
+                spawn(i, false);
+                continue;
+            }
+
             if (driftsEnabled) {
                 float surface = bottom - drift[col];
                 if (fy[i] >= surface) {
@@ -240,6 +247,11 @@ public final class SnowEngine {
                     ledge[i] = Math.max(0f, ledge[i] - melt * 0.6f);
                 }
             }
+        }
+        {
+            float iconMelt = meltRate * dp * dt + (shakeTimer > 0 ? 90f * dp * dt : 0f);
+            if (mode == MODE_RAIN) iconMelt += 3f * dp * dt;
+            icons.update(dt, iconMelt, shakeTimer > 0);
         }
         if (!driftsEnabled) java.util.Arrays.fill(drift, 0f);
         if (!ledgeEnabled) java.util.Arrays.fill(ledge, 0f);
@@ -318,6 +330,7 @@ public final class SnowEngine {
             }
         }
 
+        icons.draw(c, ga);
         if (driftsEnabled) drawPile(c, drift, h - bottomInset, true, ga);
         if (ledgeEnabled && topInset > 0) {
             drawPile(c, ledge, topInset, false, ga);

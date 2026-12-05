@@ -180,7 +180,8 @@ public class MainActivity extends Activity
         } catch (Exception e) {
             toast("Не удалось запустить снег: " + e.getMessage());
         }
-        if (Prefs.bool(prefs, Prefs.APP_FILTER_ON) && !AppFilter.hasUsageAccess(this)) askUsageAccess();
+        if (Prefs.bool(prefs, Prefs.APP_FILTER_ON) && !IconSurfaces.connected
+                && !AppFilter.hasUsageAccess(this)) askUsageAccess();
         // The service flips its state a moment later.
         getWindow().getDecorView().postDelayed(this::refreshAll, 300);
     }
@@ -277,6 +278,7 @@ public class MainActivity extends Activity
                         () -> Prefs.bool(prefs, Prefs.MOTION_ON), () -> toggle(Prefs.MOTION_ON)));
         col.addView(grid);
 
+        col.addView(buildIconsCard(), margins(-1, -2, 0, 0, 0, 10));
         col.addView(buildWhereCard(), margins(-1, -2, 0, 0, 0, 10));
 
         // weather card
@@ -372,6 +374,55 @@ public class MainActivity extends Activity
     }
 
 
+
+    // ------------------------------------------------------------------ snow on icons
+
+    private View buildIconsCard() {
+        LinearLayout c = card();
+        c.addView(text("Снег и сосульки на иконках", 17, TEXT, true));
+        TextView desc = text("", 13, SUB, false);
+        c.addView(desc, margins(-1, -2, 0, 4, 0, 8));
+        Button enable = smallButton("Включить в спец. возможностях", v -> askAccessibility());
+        c.addView(enable, margins(-1, px(46), 0, 0, 0, 0));
+        refreshers.add(() -> {
+            boolean on = IconSurfaces.connected;
+            desc.setText(on
+                    ? (Prefs.bool(prefs, Prefs.ICONS_ON)
+                        ? "Работает: на иконках рабочего стола копится снег, а снизу растут сосульки. "
+                          + "Если снег лежит не точно на иконках — подстройте в «Эффектах»."
+                        : "Выключено в разделе «Эффекты».")
+                    : "Android не сообщает приложениям, где стоят иконки. Kiwi может узнать это через "
+                      + "«Специальные возможности» — тогда снег будет ложиться на иконки, а прятаться в "
+                      + "приложениях мгновенно.");
+            enable.setVisibility(on ? View.GONE : View.VISIBLE);
+        });
+        return c;
+    }
+
+    private void askAccessibility() {
+        new AlertDialog.Builder(this)
+                .setTitle("Снег на иконках")
+                .setMessage("В следующем окне откройте «Kiwi — снег на иконках» (может быть в разделе "
+                        + "«Скачанные приложения» или «Установленные службы») и включите.\n\n"
+                        + "Kiwi узнаёт только положение иконок и какое приложение открыто. Он не читает "
+                        + "текст, ничего не нажимает и никуда не отправляет данные.\n\n"
+                        + "Если переключатель серый и написано «Ограниченная настройка»: откройте "
+                        + "Настройки → Приложения → Kiwi → ⋮ (вверху справа) → «Разрешить ограниченные "
+                        + "настройки», затем вернитесь сюда.")
+                .setPositiveButton("Открыть", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    } catch (Exception e) {
+                        toast("Откройте Настройки → Спец. возможности вручную");
+                    }
+                })
+                .setNeutralButton("О приложении", (d, w) -> startActivity(
+                        new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName()))))
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
     // ------------------------------------------------------------------ where it snows
 
     private View buildWhereCard() {
@@ -388,7 +439,7 @@ public class MainActivity extends Activity
         onlyHome.setOnCheckedChangeListener((b, checked) -> {
             if (checked == Prefs.bool(prefs, Prefs.APP_FILTER_ON)) return;
             prefs.edit().putBoolean(Prefs.APP_FILTER_ON, checked).apply();
-            if (checked && !AppFilter.hasUsageAccess(this)) askUsageAccess();
+            if (checked && !IconSurfaces.connected && !AppFilter.hasUsageAccess(this)) askUsageAccess();
         });
         c.addView(onlyHome);
 
@@ -403,7 +454,7 @@ public class MainActivity extends Activity
 
         refreshers.add(() -> {
             boolean filter = Prefs.bool(prefs, Prefs.APP_FILTER_ON);
-            boolean access = AppFilter.hasUsageAccess(this);
+            boolean access = IconSurfaces.connected || AppFilter.hasUsageAccess(this);
             int n = AppFilter.allowed(prefs).size();
             if (onlyHome.isChecked() != filter) onlyHome.setChecked(filter);
             desc.setText(filter
@@ -597,10 +648,21 @@ public class MainActivity extends Activity
         LinearLayout s = card();
         s.addView(toggleRow("Сугробы внизу экрана", Prefs.DRIFTS_ON));
         s.addView(toggleRow("Снег и сосульки под строкой состояния", Prefs.LEDGE_ON));
+        s.addView(toggleRow("Снег и сосульки на иконках", Prefs.ICONS_ON));
         s.addView(toggleRow("Котик", Prefs.CAT_ON));
         s.addView(toggleRow("Наклон и встряска телефона", Prefs.MOTION_ON));
         s.addView(toggleRow("Плавность 60 FPS (тратит больше батареи)", Prefs.FPS60));
         col.addView(s, margins(-1, -2, 0, 12, 0, 0));
+
+        LinearLayout ic = card();
+        ic.addView(text("Подстройка иконок", 15, TEXT, true));
+        ic.addView(text("Если снег лежит выше или ниже иконок, включите рамки и сдвиньте их, "
+                + "чтобы красные квадраты совпали с иконками на рабочем столе.", 12, SUB, false),
+                margins(-1, -2, 0, 2, 0, 8));
+        ic.addView(slider("Сдвиг по высоте", Prefs.ICON_OFFSET, 0, 100,
+                v -> v == 50 ? "0" : (v > 50 ? "ниже на " + Math.round((v - 50) * 0.8f) : "выше на " + Math.round((50 - v) * 0.8f)) + (v == 50 ? "" : " dp")));
+        ic.addView(toggleRow("Показать рамки иконок", Prefs.ICON_DEBUG));
+        col.addView(ic, margins(-1, -2, 0, 12, 0, 0));
 
         Button shake = smallButton("Стряхнуть сугробы", v -> {
             if (OverlayService.isRunning()) OverlayService.shakeOff();
