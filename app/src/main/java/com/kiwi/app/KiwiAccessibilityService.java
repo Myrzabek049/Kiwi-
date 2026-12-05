@@ -114,16 +114,22 @@ public class KiwiAccessibilityService extends AccessibilityService
         if (img != null) return img;
 
         float w = b.width(), h = b.height();
-        boolean label = !TextUtils.isEmpty(n.getText()) || h > w * 1.15f;
-        float s;
-        float top;
+        // The dock row at the bottom of the screen usually has no labels even when
+        // the node still carries the app name.
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        boolean dock = b.top > screenH * 0.78f;
+        boolean label = !dock && (!TextUtils.isEmpty(n.getText()) || h > w * 1.15f);
+        float s0, top0;
         if (label) {
-            s = Math.min(w * 0.72f, h * 0.62f);
-            top = b.top + Math.max(0, (h - s - h * 0.24f) / 2f);
+            s0 = Math.min(w * 0.72f, h * 0.62f);
+            top0 = b.top + Math.max(0, (h - s0 - h * 0.24f) / 2f);
         } else {
-            s = Math.min(w, h) * 0.78f;
-            top = b.exactCenterY() - s / 2f;
+            s0 = Math.min(w, h) * 0.8f;
+            top0 = b.exactCenterY() - s0 / 2f;
         }
+        // The picture is a touch smaller than the space reserved for it.
+        float s = s0 * 0.96f;
+        float top = top0 + (s0 - s) / 2f;
         float left = b.exactCenterX() - s / 2f;
         return new RectF(left, top, left + s, top + s);
     }

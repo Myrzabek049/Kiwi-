@@ -656,11 +656,22 @@ public class MainActivity extends Activity
 
         LinearLayout ic = card();
         ic.addView(text("Подстройка иконок", 15, TEXT, true));
-        ic.addView(text("Если снег лежит выше или ниже иконок, включите рамки и сдвиньте их, "
-                + "чтобы красные квадраты совпали с иконками на рабочем столе.", 12, SUB, false),
+        ic.addView(text("Включите рамки и подберите сдвиг и форму, чтобы красные контуры "
+                + "совпали с иконками на рабочем столе — тогда снег ляжет точно по краю.", 12, SUB, false),
                 margins(-1, -2, 0, 2, 0, 8));
         ic.addView(slider("Сдвиг по высоте", Prefs.ICON_OFFSET, 0, 100,
                 v -> v == 50 ? "0" : (v > 50 ? "ниже на " + Math.round((v - 50) * 0.8f) : "выше на " + Math.round((50 - v) * 0.8f)) + (v == 50 ? "" : " dp")));
+        ic.addView(text("Форма иконок", 15, TEXT, false), margins(-1, -2, 0, 4, 0, 6));
+        LinearLayout shapes = new LinearLayout(this);
+        String[] shapeNames = {"Квадратные", "Скруглённые", "Круглые"};
+        for (int i = 0; i < shapeNames.length; i++) {
+            int idx = i;
+            TextView chip = chip(shapeNames[i], false);
+            chip.setOnClickListener(v -> prefs.edit().putInt(Prefs.ICON_SHAPE, idx).apply());
+            refreshers.add(() -> styleChip(chip, prefs.getInt(Prefs.ICON_SHAPE, 1) == idx, ACCENT));
+            shapes.addView(chip, margins(-2, -2, 0, 0, 8, 0));
+        }
+        ic.addView(shapes, margins(-1, -2, 0, 0, 0, 8));
         ic.addView(toggleRow("Показать рамки иконок", Prefs.ICON_DEBUG));
         col.addView(ic, margins(-1, -2, 0, 12, 0, 0));
 

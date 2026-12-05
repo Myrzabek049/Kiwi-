@@ -14,6 +14,7 @@ public final class Prefs {
     public static final String ICONS_ON = "icons_on";
     public static final String ICON_DEBUG = "icon_debug";
     public static final String ICON_OFFSET = "icon_offset"; // 0..100, 50 = no shift
+    public static final String ICON_SHAPE = "icon_shape";   // 0 square, 1 rounded, 2 round
     public static final String WEATHER_ON = "weather_on";
     public static final String DRIFTS_ON = "drifts_on";
     public static final String LEDGE_ON = "ledge_on";
@@ -90,6 +91,8 @@ public final class Prefs {
         e.ledgeEnabled = forOverlay && bool(p, LEDGE_ON);
         e.catEnabled = bool(p, CAT_ON);
         e.icons.debug = forOverlay && bool(p, ICON_DEBUG);
+        int shape = p.getInt(ICON_SHAPE, 1);
+        e.icons.cornerFrac = IconSnow.SHAPES[Math.max(0, Math.min(IconSnow.SHAPES.length - 1, shape))];
         e.mode = SnowEngine.MODE_SNOW;
         e.weatherWind = 0f;
         e.meltRate = 0f;
