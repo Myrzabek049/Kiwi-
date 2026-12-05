@@ -25,19 +25,36 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk Kiwi.apk
+      - name: Prepare release
+        id: meta
+        run: |
+          VERSION=$(grep -oP "versionName\s+'\K[^']+" app/build.gradle)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          cp app/build/outputs/apk/release/app-release.apk Kiwi.apk
+          # Release notes: this version's section of CHANGELOG.md + install steps.
+          {
+            awk -v v="## $VERSION" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md
+            echo
+            echo "### Как установить"
+            echo "1. Скачайте **Kiwi.apk** ниже на телефон."
+            echo "2. Откройте файл и разрешите установку из этого источника, если телефон спросит."
+            echo "3. Обновление ставится поверх старой версии, настройки сохраняются."
+            echo
+            echo "Android 8.0 и новее."
+          } > notes.md
+          cat notes.md
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Kiwi-apk
+          name: Kiwi-${{ steps.meta.outputs.version }}
           path: Kiwi.apk
 
-      - name: Publish to Releases
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: kiwi-build-${{ github.run_number }}
+          tag_name: v${{ steps.meta.outputs.version }}
           target_commitish: ${{ github.sha }}
-          name: Kiwi (сборка ${{ github.run_number }})
-          body: Установите Kiwi.apk на телефон (Android 8.0+). Возможно, понадобится разрешить установку из неизвестных источников.
+          name: Kiwi ${{ steps.meta.outputs.version }}
+          body_path: notes.md
+          make_latest: true
           files: Kiwi.apk
