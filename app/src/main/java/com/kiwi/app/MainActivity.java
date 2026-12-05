@@ -31,6 +31,7 @@ import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /** The app's only screen: season, toggles, effect settings, wallpaper and radio. Built in code. */
 public class MainActivity extends Activity
@@ -179,6 +180,7 @@ public class MainActivity extends Activity
         } catch (Exception e) {
             toast("Не удалось запустить снег: " + e.getMessage());
         }
+        if (Prefs.bool(prefs, Prefs.APP_FILTER_ON) && !AppFilter.hasUsageAccess(this)) askUsageAccess();
         // The service flips its state a moment later.
         getWindow().getDecorView().postDelayed(this::refreshAll, 300);
     }
@@ -275,6 +277,8 @@ public class MainActivity extends Activity
                         () -> Prefs.bool(prefs, Prefs.MOTION_ON), () -> toggle(Prefs.MOTION_ON)));
         col.addView(grid);
 
+        col.addView(buildWhereCard(), margins(-1, -2, 0, 0, 0, 10));
+
         // weather card
         LinearLayout wc = card();
         wc.addView(text("Погода", 17, TEXT, true));
@@ -365,6 +369,213 @@ public class MainActivity extends Activity
                 askCity();
             }
         }
+    }
+
+
+    // ------------------------------------------------------------------ where it snows
+
+    private View buildWhereCard() {
+        LinearLayout c = card();
+        c.addView(text("Где идёт снег", 17, TEXT, true));
+        TextView desc = text("", 13, SUB, false);
+        c.addView(desc, margins(-1, -2, 0, 4, 0, 8));
+
+        Switch onlyHome = new Switch(this);
+        onlyHome.setText("Прятать снег в приложениях и играх");
+        onlyHome.setTextColor(TEXT);
+        onlyHome.setTextSize(15);
+        onlyHome.setPadding(0, px(6), 0, px(6));
+        onlyHome.setOnCheckedChangeListener((b, checked) -> {
+            if (checked == Prefs.bool(prefs, Prefs.APP_FILTER_ON)) return;
+            prefs.edit().putBoolean(Prefs.APP_FILTER_ON, checked).apply();
+            if (checked && !AppFilter.hasUsageAccess(this)) askUsageAccess();
+        });
+        c.addView(onlyHome);
+
+        TextView warn = text("Нужен доступ к истории использования — без него Kiwi не видит, "
+                + "какое приложение открыто, и снег идёт везде.", 13, 0xFFFFC27A, false);
+        c.addView(warn, margins(-1, -2, 0, 8, 0, 6));
+        Button grant = smallButton("Дать доступ", v -> openUsageAccessSettings());
+        c.addView(grant, margins(-2, -2, 0, 0, 0, 6));
+
+        Button pick = smallButton("", v -> showAppPicker());
+        c.addView(pick, margins(-1, px(46), 0, 6, 0, 0));
+
+        refreshers.add(() -> {
+            boolean filter = Prefs.bool(prefs, Prefs.APP_FILTER_ON);
+            boolean access = AppFilter.hasUsageAccess(this);
+            int n = AppFilter.allowed(prefs).size();
+            if (onlyHome.isChecked() != filter) onlyHome.setChecked(filter);
+            desc.setText(filter
+                    ? "Снег идёт на рабочем столе" + (n > 0 ? " и в выбранных приложениях" : "")
+                    + ". Когда открываете приложение или игру, он плавно исчезает."
+                    : "Снег идёт поверх всех приложений и игр.");
+            boolean needAccess = filter && !access;
+            warn.setVisibility(needAccess ? View.VISIBLE : View.GONE);
+            grant.setVisibility(needAccess ? View.VISIBLE : View.GONE);
+            pick.setVisibility(filter ? View.VISIBLE : View.GONE);
+            pick.setText(n == 0 ? "Выбрать приложения со снегом" : "Приложения со снегом: " + n);
+        });
+        return c;
+    }
+
+    private void askUsageAccess() {
+        new AlertDialog.Builder(this)
+                .setTitle("Снег только на рабочем столе")
+                .setMessage("Чтобы снег прятался, когда вы открываете приложения и игры, Kiwi нужно знать, "
+                        + "какое приложение сейчас на экране.\n\nВ следующем окне найдите Kiwi и включите "
+                        + "«Доступ к истории использования». Kiwi никуда не отправляет эти данные.")
+                .setPositiveButton("Открыть настройки", (d, w) -> openUsageAccessSettings())
+                .setNegativeButton("Позже", null)
+                .show();
+    }
+
+    private void openUsageAccessSettings() {
+        Intent i = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
+        if (Build.VERSION.SDK_INT >= 29) i.setData(Uri.parse("package:" + getPackageName()));
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+        }
+    }
+
+    private static final class AppItem {
+        String pkg;
+        String label;
+        android.graphics.drawable.Drawable icon;
+        boolean game;
+    }
+
+    private void showAppPicker() {
+        android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
+        LinearLayout col = column();
+        col.setBackgroundColor(BG);
+        col.setPadding(px(16), px(16), px(16), px(12));
+
+        col.addView(text("Снег в приложениях", 24, TEXT, true));
+        col.addView(text("Отметьте приложения и игры, в которых снег должен идти. "
+                + "На рабочем столе он идёт всегда.", 13, SUB, false), margins(-1, -2, 0, 4, 0, 10));
+
+        EditText search = new EditText(this);
+        search.setHint("Поиск");
+        search.setHintTextColor(SUB);
+        search.setTextColor(TEXT);
+        search.setSingleLine(true);
+        search.setBackground(round(CARD, 12, STROKE));
+        search.setPadding(px(14), px(10), px(14), px(10));
+        col.addView(search, margins(-1, -2, 0, 0, 0, 8));
+
+        TextView loading = text("Загружаю список приложений…", 14, SUB, false);
+        col.addView(loading, margins(-1, -2, 4, 8, 0, 8));
+
+        android.widget.ListView list = new android.widget.ListView(this);
+        list.setDivider(null);
+        list.setVerticalScrollBarEnabled(true);
+        col.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        Button done = bigButton("Готово");
+        done.setOnClickListener(v -> d.dismiss());
+        col.addView(done, margins(-1, px(52), 0, 10, 0, 0));
+
+        Set<String> selected = AppFilter.allowed(prefs);
+        List<AppItem> all = new ArrayList<>();
+        List<AppItem> shown = new ArrayList<>();
+
+        android.widget.BaseAdapter adapter = new android.widget.BaseAdapter() {
+            @Override public int getCount() { return shown.size(); }
+            @Override public Object getItem(int i) { return shown.get(i); }
+            @Override public long getItemId(int i) { return i; }
+
+            @Override
+            public View getView(int i, View convert, ViewGroup parent) {
+                LinearLayout row = (LinearLayout) convert;
+                if (row == null) {
+                    row = new LinearLayout(MainActivity.this);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(px(4), px(8), px(4), px(8));
+                    android.widget.ImageView iv = new android.widget.ImageView(MainActivity.this);
+                    row.addView(iv, margins(px(40), px(40), 0, 0, 12, 0));
+                    LinearLayout texts = column();
+                    texts.addView(text("", 15, TEXT, false));
+                    texts.addView(text("", 12, SUB, false));
+                    row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+                    android.widget.CheckBox cb = new android.widget.CheckBox(MainActivity.this);
+                    cb.setClickable(false);
+                    cb.setFocusable(false);
+                    row.addView(cb);
+                }
+                AppItem it = shown.get(i);
+                ((android.widget.ImageView) row.getChildAt(0)).setImageDrawable(it.icon);
+                LinearLayout texts = (LinearLayout) row.getChildAt(1);
+                ((TextView) texts.getChildAt(0)).setText(it.label);
+                TextView tag = (TextView) texts.getChildAt(1);
+                tag.setText(it.game ? "Игра" : "");
+                tag.setVisibility(it.game ? View.VISIBLE : View.GONE);
+                ((android.widget.CheckBox) row.getChildAt(2)).setChecked(selected.contains(it.pkg));
+                return row;
+            }
+        };
+        list.setAdapter(adapter);
+
+        Runnable filter = () -> {
+            String q = search.getText().toString().trim().toLowerCase();
+            shown.clear();
+            for (AppItem it : all) {
+                if (q.isEmpty() || it.label.toLowerCase().contains(q)) shown.add(it);
+            }
+            adapter.notifyDataSetChanged();
+        };
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable e) { filter.run(); }
+        });
+
+        list.setOnItemClickListener((parent, view, pos, id) -> {
+            AppItem it = shown.get(pos);
+            if (!selected.remove(it.pkg)) selected.add(it.pkg);
+            AppFilter.setAllowed(prefs, selected);
+            adapter.notifyDataSetChanged();
+        });
+
+        new Thread(() -> {
+            android.content.pm.PackageManager pm = getPackageManager();
+            Intent launch = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            Set<String> skip = AppFilter.launchers(this);
+            skip.add(getPackageName());
+            Set<String> seen = new java.util.HashSet<>();
+            List<AppItem> items = new ArrayList<>();
+            for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(launch, 0)) {
+                String pkg = ri.activityInfo.packageName;
+                if (skip.contains(pkg) || !seen.add(pkg)) continue;
+                AppItem it = new AppItem();
+                it.pkg = pkg;
+                it.label = String.valueOf(ri.loadLabel(pm));
+                it.icon = ri.loadIcon(pm);
+                android.content.pm.ApplicationInfo ai = ri.activityInfo.applicationInfo;
+                @SuppressWarnings("deprecation")
+                boolean legacyGame = (ai.flags & android.content.pm.ApplicationInfo.FLAG_IS_GAME) != 0;
+                it.game = ai.category == android.content.pm.ApplicationInfo.CATEGORY_GAME || legacyGame;
+                items.add(it);
+            }
+            java.text.Collator coll = java.text.Collator.getInstance();
+            java.util.Collections.sort(items, (a, b) -> {
+                boolean sa = selected.contains(a.pkg), sb = selected.contains(b.pkg);
+                if (sa != sb) return sa ? -1 : 1;
+                return coll.compare(a.label, b.label);
+            });
+            runOnUiThread(() -> {
+                all.clear();
+                all.addAll(items);
+                loading.setVisibility(View.GONE);
+                filter.run();
+            });
+        }).start();
+
+        d.setContentView(col);
+        d.setOnDismissListener(x -> refreshAll());
+        d.show();
     }
 
     // ------------------------------------------------------------------ effects

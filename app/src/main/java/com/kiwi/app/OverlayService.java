@@ -5,6 +5,8 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -25,6 +27,9 @@ import android.provider.Settings;
 import android.service.quicksettings.TileService;
 import android.view.Gravity;
 import android.view.WindowManager;
+
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Keeps a full-screen, touch-through window with falling snow on top of every app.
@@ -48,6 +53,22 @@ public class OverlayService extends Service
     private float gx, gy, gz;
     private long lastShake;
 
+    // ---- which app is in front: snow hides in apps and games unless allowed ----
+    private UsageStatsManager usage;
+    private Set<String> launchers = new HashSet<>();
+    private String foreground;
+    private long lastQuery;
+    private boolean snowVisible = true;
+    private boolean screenOn = true;
+
+    private final Runnable foregroundTick = new Runnable() {
+        @Override
+        public void run() {
+            checkForeground();
+            handler.postDelayed(this, 700);
+        }
+    };
+
     private final Runnable weatherTick = new Runnable() {
         @Override
         public void run() {
@@ -61,11 +82,16 @@ public class OverlayService extends Service
         public void onReceive(Context c, Intent i) {
             if (view == null) return;
             if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                screenOn = false;
                 view.stop();
                 stopSensors();
+                handler.removeCallbacks(foregroundTick);
             } else {
-                view.start();
+                screenOn = true;
+                if (snowVisible) view.start();
                 startSensors();
+                handler.removeCallbacks(foregroundTick);
+                handler.post(foregroundTick);
             }
         }
     };
@@ -141,6 +167,48 @@ public class OverlayService extends Service
         registerReceiver(screenReceiver, f);
         startSensors();
         handler.post(weatherTick);
+
+        usage = (UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
+        launchers = AppFilter.launchers(this);
+        handler.post(foregroundTick);
+    }
+
+    private void checkForeground() {
+        if (view == null) return;
+        if (!Prefs.bool(prefs, Prefs.APP_FILTER_ON) || !AppFilter.hasUsageAccess(this)) {
+            setSnowVisible(true);
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long from = lastQuery == 0 ? now - 10 * 60_000L : lastQuery - 2000;
+        lastQuery = now;
+        try {
+            UsageEvents events = usage.queryEvents(from, now);
+            UsageEvents.Event e = new UsageEvents.Event();
+            while (events.hasNextEvent()) {
+                events.getNextEvent(e);
+                // MOVE_TO_FOREGROUND has the same value as ACTIVITY_RESUMED on newer systems.
+                @SuppressWarnings("deprecation")
+                int fg = UsageEvents.Event.MOVE_TO_FOREGROUND;
+                if (e.getEventType() == fg) foreground = e.getPackageName();
+            }
+        } catch (Exception ignored) {
+        }
+        setSnowVisible(AppFilter.snowAllowedIn(this, prefs, launchers, foreground));
+    }
+
+    private void setSnowVisible(boolean visible) {
+        if (visible == snowVisible || view == null) return;
+        snowVisible = visible;
+        view.animate().cancel();
+        if (visible) {
+            if (screenOn) view.start();
+            view.animate().alpha(1f).setDuration(350).start();
+        } else {
+            view.animate().alpha(0f).setDuration(250).withEndAction(() -> {
+                if (!snowVisible && view != null) view.stop();
+            }).start();
+        }
     }
 
     private void startInForeground() {
@@ -202,6 +270,7 @@ public class OverlayService extends Service
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         updateInsets();
+        launchers = AppFilter.launchers(this);
     }
 
     @Override

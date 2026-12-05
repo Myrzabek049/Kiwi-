@@ -9,6 +9,8 @@ public final class Prefs {
 
     public static final String SEASON = "season";
     public static final String SNOW_ON = "snow_on";
+    public static final String APP_FILTER_ON = "app_filter_on";
+    public static final String ALLOWED_APPS = "allowed_apps";
     public static final String WEATHER_ON = "weather_on";
     public static final String DRIFTS_ON = "drifts_on";
     public static final String LEDGE_ON = "ledge_on";
@@ -46,6 +48,7 @@ public final class Prefs {
             case LEDGE_ON:
             case CAT_ON:
             case MOTION_ON:
+            case APP_FILTER_ON:
                 def = true;
                 break;
             default:
