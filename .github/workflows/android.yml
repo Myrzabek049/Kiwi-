@@ -20,10 +20,28 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Signing key
+        env:
+          KIWI_SIGNING_SEED: ${{ secrets.KIWI_SIGNING_SEED }}
+        run: |
+          if [ -z "$KIWI_SIGNING_SEED" ]; then
+            echo "::error::Добавьте секрет KIWI_SIGNING_SEED (Settings → Secrets and variables → Actions). Без него APK нельзя подписать постоянным ключом."
+            exit 1
+          fi
+          pip install --quiet cryptography
+          PASS=$(python3 .github/scripts/make_keystore.py "$RUNNER_TEMP/kiwi.p12")
+          echo "::add-mask::$PASS"
+          echo "KIWI_KEYSTORE=$RUNNER_TEMP/kiwi.p12" >> "$GITHUB_ENV"
+          echo "KIWI_KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+
       - name: Build
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
+          # make sure the APK really carries the Kiwi key, not a random debug one
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner \
+            verify --print-certs app/build/outputs/apk/release/app-release.apk | tee certs.txt
+          grep -q "CN=Kiwi" certs.txt
 
       - name: Prepare release
         id: meta
