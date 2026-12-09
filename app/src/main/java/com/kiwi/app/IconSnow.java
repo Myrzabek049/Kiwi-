@@ -133,7 +133,7 @@ final class IconSnow {
                     + "," + Math.round(r.width() / grid);
             Pad p = cache.get(key);
             if (p == null) {
-                p = newPad(r);
+                p = newPad(r, keys.get(i));
                 cache.put(key, p);
             }
             p.r.set(r);
@@ -146,7 +146,10 @@ final class IconSnow {
         visible = false;
     }
 
-    private Pad newPad(RectF r) {
+    private Pad newPad(RectF r, String label) {
+        // Same icon -> same garden: the look is seeded by the app's name, not by chance,
+        // so it stays the same after swiping between pages.
+        Random rnd = new Random(label == null ? 0 : label.hashCode());
         Pad p = new Pad();
         p.r.set(r);
         int cols = Math.max(3, (int) Math.ceil(r.width() / colW) + 1);
@@ -163,7 +166,7 @@ final class IconSnow {
             p.iceMax[i] = (3.5f + rnd.nextFloat() * 6f) * dp;
         }
         // garden
-        p.growRate = 0.8f + rnd.nextFloat() * 0.4f;
+        p.growRate = 1f; // every icon on every page grows at the same pace
         int blades = Math.max(6, (int) (r.width() / (3f * dp)));
         p.bladeX = new float[blades];
         p.bladeH = new float[blades];
@@ -182,7 +185,7 @@ final class IconSnow {
         for (int i = 0; i < flowers; i++) {
             p.flowerX[i] = 0.22f + (i + rnd.nextFloat() * 0.8f) / flowers * 0.56f;
             p.flowerH[i] = (7 + rnd.nextFloat() * 7) * dp;
-            p.flowerAt[i] = 0.3f + rnd.nextFloat() * 0.55f;
+            p.flowerAt[i] = 0.42f + i * 0.06f + rnd.nextFloat() * 0.06f; // all icons bloom together
             p.flowerColor[i] = Meadow.FLOWER_COLORS[rnd.nextInt(Meadow.FLOWER_COLORS.length)];
             p.flowerKind[i] = rnd.nextInt(3);
         }

@@ -10,8 +10,8 @@ android {
         applicationId 'com.kiwi.app'
         minSdk 26
         targetSdk 34
-        versionCode 8
-        versionName '1.5.1'
+        versionCode 9
+        versionName '1.5.2'
     }
 
     // Every published build is signed with the same key (made in CI from the
