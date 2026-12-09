@@ -276,7 +276,17 @@ public class MainActivity extends Activity
                         () -> Prefs.bool(prefs, Prefs.CAT_ON), () -> toggle(Prefs.CAT_ON)),
                 tile("📳", "Движение", () -> "Наклон — ветер, встряска — сдуть снег",
                         () -> Prefs.bool(prefs, Prefs.MOTION_ON), () -> toggle(Prefs.MOTION_ON)));
+        addTileRow(grid,
+                tile("🎄", "Новый год", () -> "Гирлянда и салют в полночь",
+                        () -> Prefs.bool(prefs, Prefs.GARLAND_ON) || Prefs.bool(prefs, Prefs.FIREWORKS_ON),
+                        () -> {
+                            boolean on = !(Prefs.bool(prefs, Prefs.GARLAND_ON) || Prefs.bool(prefs, Prefs.FIREWORKS_ON));
+                            prefs.edit().putBoolean(Prefs.GARLAND_ON, on).putBoolean(Prefs.FIREWORKS_ON, on).apply();
+                        }),
+                tile("🎆", "Салют сейчас", () -> "Посмотреть, как будет в полночь",
+                        () -> false, this::launchFireworks));
         col.addView(grid);
+        col.addView(buildCountdownCard(), margins(-1, -2, 0, 0, 0, 10));
 
         col.addView(buildIconsCard(), margins(-1, -2, 0, 0, 0, 10));
         col.addView(buildWhereCard(), margins(-1, -2, 0, 0, 0, 10));
@@ -374,6 +384,58 @@ public class MainActivity extends Activity
     }
 
 
+
+
+    // ------------------------------------------------------------------ new year
+
+    private void launchFireworks() {
+        if (heroSnow != null) heroSnow.engine.launchFireworks(15f);
+        if (OverlayService.fireworks(20f)) toast("Салют! Посмотрите на рабочий стол 🎆");
+        else toast("Салют в карточке «Зима». Включите снег, чтобы салют был на всём экране");
+    }
+
+    private View buildCountdownCard() {
+        LinearLayout c = card();
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF3A1D3F, 0xFF1D2A4F});
+        bg.setCornerRadius(18 * dp);
+        bg.setStroke(Math.max(1, px(1)), 0xFF5A3B66);
+        c.setBackground(bg);
+        TextView title = text("До Нового года", 14, 0xFFFFD27A, true);
+        c.addView(title);
+        TextView value = text("", 26, Color.WHITE, true);
+        c.addView(value, margins(-1, -2, 0, 2, 0, 0));
+        TextView hint = text("В полночь 1 января на экране будет салют — даже в приложениях и играх.", 12, 0xFFC9C2E0, false);
+        c.addView(hint, margins(-1, -2, 0, 4, 0, 0));
+        Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                if (NewYear.isMidnightWindow()) {
+                    title.setText("Уже наступил!");
+                    value.setText("С Новым годом! 🎆");
+                } else {
+                    long s = NewYear.secondsToNewYear();
+                    long d = s / 86400, h = (s % 86400) / 3600, m = (s % 3600) / 60, sec = s % 60;
+                    title.setText("До Нового года");
+                    value.setText(d > 0
+                            ? d + " " + plural(d, "день", "дня", "дней") + " " + h + " ч " + m + " мин"
+                            : String.format(java.util.Locale.US, "%02d:%02d:%02d", h, m, sec));
+                }
+                c.setVisibility(Prefs.bool(prefs, Prefs.FIREWORKS_ON) || Prefs.bool(prefs, Prefs.GARLAND_ON)
+                        ? View.VISIBLE : View.GONE);
+                c.postDelayed(this, 1000);
+            }
+        };
+        c.post(tick);
+        return c;
+    }
+
+    private static String plural(long n, String one, String few, String many) {
+        long m10 = n % 10, m100 = n % 100;
+        if (m10 == 1 && m100 != 11) return one;
+        if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+        return many;
+    }
 
     // ------------------------------------------------------------------ snow on icons
 
@@ -650,6 +712,8 @@ public class MainActivity extends Activity
         s.addView(toggleRow("Снег и сосульки под строкой состояния", Prefs.LEDGE_ON));
         s.addView(toggleRow("Снег и сосульки на иконках", Prefs.ICONS_ON));
         s.addView(toggleRow("Котик", Prefs.CAT_ON));
+        s.addView(toggleRow("Новогодняя гирлянда", Prefs.GARLAND_ON));
+        s.addView(toggleRow("Салют в полночь 1 января", Prefs.FIREWORKS_ON));
         s.addView(toggleRow("Наклон и встряска телефона", Prefs.MOTION_ON));
         s.addView(toggleRow("Плавность 60 FPS (тратит больше батареи)", Prefs.FPS60));
         col.addView(s, margins(-1, -2, 0, 12, 0, 0));
@@ -674,6 +738,9 @@ public class MainActivity extends Activity
         ic.addView(shapes, margins(-1, -2, 0, 0, 0, 8));
         ic.addView(toggleRow("Показать рамки иконок", Prefs.ICON_DEBUG));
         col.addView(ic, margins(-1, -2, 0, 12, 0, 0));
+
+        Button fw = smallButton("🎆 Запустить салют сейчас", v -> launchFireworks());
+        col.addView(fw, margins(-1, px(48), 0, 12, 0, 0));
 
         Button shake = smallButton("Стряхнуть сугробы", v -> {
             if (OverlayService.isRunning()) OverlayService.shakeOff();

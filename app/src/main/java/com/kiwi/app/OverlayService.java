@@ -101,6 +101,14 @@ public class OverlayService extends Service
         return instance != null;
     }
 
+    /** Starts fireworks on the overlay (from the app's button). @return false if the snow is off */
+    public static boolean fireworks(float seconds) {
+        if (instance == null || instance.view == null) return false;
+        instance.view.engine.launchFireworks(seconds);
+        instance.setSnowVisible(true);
+        return true;
+    }
+
     /** Shakes the snow off (from the app's button). */
     public static void shakeOff() {
         if (instance != null && instance.view != null) instance.view.engine.shake();
@@ -190,6 +198,12 @@ public class OverlayService extends Service
 
     private void checkForeground() {
         if (view == null) return;
+        // Fireworks are shown everywhere, even inside apps and games.
+        if (view.engine.fireworksActive()
+                || (Prefs.bool(prefs, Prefs.FIREWORKS_ON) && NewYear.isMidnightWindow())) {
+            setSnowVisible(true);
+            return;
+        }
         if (!Prefs.bool(prefs, Prefs.APP_FILTER_ON)) {
             setSnowVisible(true);
             return;

@@ -74,6 +74,7 @@ public final class SnowEngine {
 
     private final Cat cat;
     public final IconSnow icons;
+    public final NewYear newYear;
 
     public SnowEngine(float dp) {
         this.dp = dp;
@@ -88,6 +89,16 @@ public final class SnowEngine {
         iciclePaint.setColor(0xFFE4F1FF);
         cat = new Cat(dp);
         icons = new IconSnow(dp);
+        newYear = new NewYear(dp);
+    }
+
+    /** Fireworks for the given number of seconds (also runs by itself at New Year's midnight). */
+    public void launchFireworks(float seconds) {
+        newYear.launch(seconds);
+    }
+
+    public boolean fireworksActive() {
+        return newYear.fireworksActive();
     }
 
     public int width() { return w; }
@@ -257,6 +268,7 @@ public final class SnowEngine {
         if (!ledgeEnabled) java.util.Arrays.fill(ledge, 0f);
 
         if (catEnabled) cat.update(dt, w, this, rnd);
+        newYear.update(dt, w, h);
     }
 
     /** Ground height (px from the bottom inset) at x, used by the cat. */
@@ -337,6 +349,8 @@ public final class SnowEngine {
             drawIcicles(c, ga);
         }
         if (catEnabled) cat.draw(c, this, ga);
+        // garland hangs under the status bar (or near the top when there is none, e.g. previews)
+        newYear.draw(c, w, h, topInset > 0 ? topInset : 6 * dp, (int) (alpha * 255));
     }
 
     private void drawPile(Canvas c, float[] a, float base, boolean bottomPile, int ga) {

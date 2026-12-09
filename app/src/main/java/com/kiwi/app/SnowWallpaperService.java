@@ -40,6 +40,8 @@ public class SnowWallpaperService extends WallpaperService {
         private void apply() {
             Prefs.applyTo(snow, prefs, false);
             snow.maxDriftDp = 90f;
+            // The town already has its lights; fireworks still go off at midnight.
+            snow.newYear.garland = false;
         }
 
         @Override
