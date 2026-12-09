@@ -16,6 +16,9 @@ public final class WinterScene {
     private final float[] starX, starY, starR, starPh;
     private final Paint starPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Bitmap bitmap;
+    private boolean bitmapSpring;
+    /** Spring: a sunny day with blossoming trees instead of a winter night. */
+    public boolean spring;
 
     public WinterScene() {
         Random r = new Random(7);
@@ -34,16 +37,19 @@ public final class WinterScene {
     }
 
     public Bitmap bitmap(int w, int h, float dp) {
-        if (bitmap == null || bitmap.getWidth() != w || bitmap.getHeight() != h) {
+        if (bitmap == null || bitmap.getWidth() != w || bitmap.getHeight() != h || bitmapSpring != spring) {
             if (bitmap != null) bitmap.recycle();
             bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-            paint(new Canvas(bitmap), w, h, dp);
+            bitmapSpring = spring;
+            if (spring) paintSpring(new Canvas(bitmap), w, h, dp);
+            else paint(new Canvas(bitmap), w, h, dp);
         }
         return bitmap;
     }
 
     /** Twinkling stars, drawn every frame over the bitmap. */
     public void drawStars(Canvas c, int w, int h, float dp, float time) {
+        if (spring) return;
         for (int i = 0; i < starX.length; i++) {
             float tw = 0.55f + 0.45f * (float) Math.sin(time * (0.8f + (i % 5) * 0.3f) + starPh[i]);
             starPaint.setAlpha((int) (tw * 220));
@@ -113,6 +119,110 @@ public final class WinterScene {
         p.setColor(0xFF132442);
         pine(c, p, w * 0.08f, h * 0.9f, 120 * dp);
         pine(c, p, w * 0.93f, h * 0.93f, 150 * dp);
+    }
+
+    private static void paintSpring(Canvas c, int w, int h, float dp) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Random r = new Random(42);
+
+        // morning sky
+        p.setShader(new LinearGradient(0, 0, 0, h,
+                new int[]{0xFF7EC8F2, 0xFFB5E0F7, 0xFFFFE3D1, 0xFFFFF4E0},
+                new float[]{0f, 0.4f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, p);
+
+        // sun
+        float sx = w * 0.78f, sy = h * 0.14f, sr = Math.min(w, h) * 0.08f;
+        p.setShader(new RadialGradient(sx, sy, sr * 4, 0x66FFF3B0, 0x00FFF3B0, Shader.TileMode.CLAMP));
+        c.drawCircle(sx, sy, sr * 4, p);
+        p.setShader(null);
+        p.setColor(0xFFFFF0A0);
+        c.drawCircle(sx, sy, sr, p);
+
+        // a few soft clouds
+        p.setColor(0xDDFFFFFF);
+        for (int i = 0; i < 4; i++) {
+            float cx = r.nextFloat() * w, cy = h * (0.08f + r.nextFloat() * 0.25f), cs = (18 + r.nextFloat() * 22) * dp;
+            c.drawCircle(cx, cy, cs, p);
+            c.drawCircle(cx + cs, cy + cs * 0.2f, cs * 0.8f, p);
+            c.drawCircle(cx - cs, cy + cs * 0.25f, cs * 0.7f, p);
+        }
+
+        // hills
+        hill(c, p, w, h, 0.66f, 0.05f, 0xFF9CCB86, r);
+        hill(c, p, w, h, 0.72f, 0.04f, 0xFF7DB86A, r);
+
+        // blossoming trees on the far hill
+        for (int i = 0; i < 18; i++) {
+            float x = r.nextFloat() * w;
+            float base = h * (0.71f + r.nextFloat() * 0.05f);
+            blossomTree(c, p, x, base, (24 + r.nextFloat() * 30) * dp, r);
+        }
+
+        // houses without snow, red roofs
+        float groundY = h * 0.8f;
+        float x = -10 * dp;
+        while (x < w) {
+            float hw = (54 + r.nextFloat() * 40) * dp;
+            float hh = (40 + r.nextFloat() * 34) * dp;
+            float gy = groundY - r.nextFloat() * 6 * dp;
+            p.setShader(null);
+            p.setColor(0xFFF4E6D0);
+            c.drawRect(x, gy - hh, x + hw, gy, p);
+            Path roof = new Path();
+            roof.moveTo(x - 6 * dp, gy - hh);
+            roof.lineTo(x + hw / 2, gy - hh - hh * 0.45f);
+            roof.lineTo(x + hw + 6 * dp, gy - hh);
+            roof.close();
+            p.setColor(r.nextBoolean() ? 0xFFC8553D : 0xFF8E5B9A);
+            c.drawPath(roof, p);
+            int cols = hw > 75 * dp ? 2 : 1;
+            float ww = 13 * dp, wh = 15 * dp;
+            for (int i = 0; i < cols; i++) {
+                float wx = x + hw * (i + 1) / (cols + 1) - ww / 2, wy = gy - hh * 0.72f;
+                p.setColor(0xFF8FC9EE);
+                c.drawRect(wx, wy, wx + ww, wy + wh, p);
+                p.setColor(0xFFFFFFFF);
+                c.drawRect(wx + ww / 2 - 0.7f * dp, wy, wx + ww / 2 + 0.7f * dp, wy + wh, p);
+                c.drawRect(wx, wy + wh / 2 - 0.7f * dp, wx + ww, wy + wh / 2 + 0.7f * dp, p);
+                // flower box
+                p.setColor(0xFF6B4A2E);
+                c.drawRect(wx - 2 * dp, wy + wh, wx + ww + 2 * dp, wy + wh + 3 * dp, p);
+                for (int k = 0; k < 4; k++) {
+                    p.setColor(Meadow.FLOWER_COLORS[r.nextInt(Meadow.FLOWER_COLORS.length)]);
+                    c.drawCircle(wx + ww * (k + 0.5f) / 4f, wy + wh - 0.5f * dp, 1.8f * dp, p);
+                }
+            }
+            x += hw + (14 + r.nextFloat() * 50) * dp;
+        }
+
+        // near green ground
+        Path g = new Path();
+        g.moveTo(0, groundY);
+        for (int i = 0; i <= 8; i++) g.lineTo(w * i / 8f, groundY + (float) Math.sin(i * 1.3) * 6 * dp);
+        g.lineTo(w, h);
+        g.lineTo(0, h);
+        g.close();
+        p.setShader(new LinearGradient(0, groundY, 0, h, 0xFF8CCB6E, 0xFF4F9A43, Shader.TileMode.CLAMP));
+        c.drawPath(g, p);
+        p.setShader(null);
+
+        // big sakura trees in front
+        blossomTree(c, p, w * 0.06f, h * 0.92f, 150 * dp, r);
+        blossomTree(c, p, w * 0.95f, h * 0.95f, 170 * dp, r);
+    }
+
+    private static void blossomTree(Canvas c, Paint p, float x, float base, float th, Random r) {
+        p.setShader(null);
+        p.setColor(0xFF6E4B3A);
+        c.drawRect(x - th * 0.04f, base - th * 0.55f, x + th * 0.04f, base, p);
+        int[] pinks = {0xFFFFB7CE, 0xFFFFC9DA, 0xFFF79AB8, 0xFFFFDDE8};
+        for (int i = 0; i < 9; i++) {
+            p.setColor(pinks[r.nextInt(pinks.length)]);
+            float cx = x + (r.nextFloat() - 0.5f) * th * 0.6f;
+            float cy = base - th * (0.55f + r.nextFloat() * 0.4f);
+            c.drawCircle(cx, cy, th * (0.13f + r.nextFloat() * 0.1f), p);
+        }
     }
 
     private static void hill(Canvas c, Paint p, int w, int h, float y, float amp, int color, Random r) {

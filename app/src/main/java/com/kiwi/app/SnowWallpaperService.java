@@ -42,6 +42,7 @@ public class SnowWallpaperService extends WallpaperService {
             snow.maxDriftDp = 90f;
             // The town already has its lights; fireworks still go off at midnight.
             snow.newYear.garland = false;
+            scene.spring = snow.isSpring();
         }
 
         @Override

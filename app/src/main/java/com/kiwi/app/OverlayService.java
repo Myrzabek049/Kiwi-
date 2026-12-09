@@ -270,7 +270,8 @@ public class OverlayService extends Service
                 new Intent(this, OverlayService.class).setAction(ACTION_STOP), flags);
         String text = Prefs.bool(Prefs.get(this), Prefs.WEATHER_ON)
                 ? Weather.summary(Prefs.get(this))
-                : "Снег идёт поверх всех приложений";
+                : (Season.current(Prefs.get(this)) == Season.SPRING
+                    ? "Весна на экране" : "Снег идёт поверх всех приложений");
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_snowflake)
                 .setContentTitle("Kiwi")

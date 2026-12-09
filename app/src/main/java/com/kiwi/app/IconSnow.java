@@ -30,6 +30,12 @@ final class IconSnow {
         float[] iceMax;
         float max;
         float shapeFrac = -1;
+        // spring garden
+        float growRate;      // this icon grows a bit faster or slower than others
+        float[] bladeX, bladeH, bladeLean;
+        float[] flowerX, flowerH, flowerAt;
+        int[] flowerColor, flowerKind;
+        float[] dewX;
     }
 
     private final float dp;
@@ -39,6 +45,11 @@ final class IconSnow {
     private boolean visible;
     boolean debug;
     float cornerFrac = SHAPES[1];
+    /** Spring: grass and flowers instead of snow. */
+    boolean spring;
+    float growth;   // 0..1, set by the engine
+    float time;
+    float wind;
 
     private final Paint snowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -48,6 +59,13 @@ final class IconSnow {
     private final Paint debugPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final Random rnd = new Random();
+    private final Paint[] grassPaints = new Paint[3];
+    private final Path[] grassPaths = {new Path(), new Path(), new Path()};
+    private final Paint stem = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint petal = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint center = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint dew = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint dewShine = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     IconSnow(float dp) {
         this.dp = dp;
@@ -64,6 +82,40 @@ final class IconSnow {
         debugPaint.setStyle(Paint.Style.STROKE);
         debugPaint.setStrokeWidth(1.5f * dp);
         debugPaint.setColor(0xFFFF4060);
+        int[] greens = {0xFF3E8E3A, 0xFF56A845, 0xFF7CC75E};
+        for (int i = 0; i < 3; i++) {
+            grassPaints[i] = new Paint(Paint.ANTI_ALIAS_FLAG);
+            grassPaints[i].setColor(greens[i]);
+        }
+        stem.setColor(0xFF3E8E3A);
+        stem.setStrokeWidth(1.1f * dp);
+        stem.setStrokeCap(Paint.Cap.ROUND);
+        center.setColor(0xFFFFC21A);
+        dew.setColor(0xFFBFE6FF);
+        dewShine.setColor(0xFFFFFFFF);
+    }
+
+    // ---- perches for the birds ----
+
+    Object randomPad(Random r) {
+        if (!isActive()) return null;
+        return live.get(r.nextInt(live.size()));
+    }
+
+    float perchX(Object pad, float frac) {
+        if (!isActive() || !live.contains(pad)) return Float.NaN;
+        Pad p = (Pad) pad;
+        return p.r.left + p.r.width() * frac;
+    }
+
+    /** Where a bird's feet go: on the icon's top edge, a little into the grass. */
+    float perchY(Object pad, float frac) {
+        if (!isActive() || !live.contains(pad)) return Float.NaN;
+        Pad p = (Pad) pad;
+        shape(p);
+        int i = Math.round(frac * (p.snow.length - 1));
+        float grass = spring ? 4 * dp * growth : p.snow[i];
+        return p.r.top + p.drop[i] - grass * 0.6f;
     }
 
     boolean isActive() {
@@ -110,6 +162,32 @@ final class IconSnow {
             p.iceX[i] = (i + 0.15f + rnd.nextFloat() * 0.7f) / n; // 0..1 within the flat part
             p.iceMax[i] = (3.5f + rnd.nextFloat() * 6f) * dp;
         }
+        // garden
+        p.growRate = 0.8f + rnd.nextFloat() * 0.4f;
+        int blades = Math.max(6, (int) (r.width() / (3f * dp)));
+        p.bladeX = new float[blades];
+        p.bladeH = new float[blades];
+        p.bladeLean = new float[blades];
+        for (int i = 0; i < blades; i++) {
+            p.bladeX[i] = (i + rnd.nextFloat()) / blades;
+            p.bladeH[i] = (4 + rnd.nextFloat() * 7) * dp;
+            p.bladeLean[i] = (rnd.nextFloat() - 0.5f) * 3 * dp;
+        }
+        int flowers = 1 + rnd.nextInt(3);
+        p.flowerX = new float[flowers];
+        p.flowerH = new float[flowers];
+        p.flowerAt = new float[flowers];
+        p.flowerColor = new int[flowers];
+        p.flowerKind = new int[flowers];
+        for (int i = 0; i < flowers; i++) {
+            p.flowerX[i] = 0.22f + (i + rnd.nextFloat() * 0.8f) / flowers * 0.56f;
+            p.flowerH[i] = (7 + rnd.nextFloat() * 7) * dp;
+            p.flowerAt[i] = 0.3f + rnd.nextFloat() * 0.55f;
+            p.flowerColor[i] = Meadow.FLOWER_COLORS[rnd.nextInt(Meadow.FLOWER_COLORS.length)];
+            p.flowerKind[i] = rnd.nextInt(3);
+        }
+        p.dewX = new float[1 + rnd.nextInt(2)];
+        for (int i = 0; i < p.dewX.length; i++) p.dewX[i] = 0.3f + rnd.nextFloat() * 0.4f;
         return p;
     }
 
@@ -143,7 +221,7 @@ final class IconSnow {
 
     /** @return true if the flake landed on an icon */
     boolean catchFlake(float x, float prevY, float y, float r, Random random) {
-        if (!isActive()) return false;
+        if (!isActive() || spring) return false;
         for (int k = 0; k < live.size(); k++) {
             Pad p = live.get(k);
             if (x < p.r.left || x > p.r.right) continue;
@@ -213,8 +291,65 @@ final class IconSnow {
                 float rad = p.r.width() * cornerFrac;
                 c.drawRoundRect(p.r, rad, rad, debugPaint);
             }
-            drawIcicles(c, p, alpha);
-            drawCap(c, p, alpha);
+            if (spring) {
+                drawGarden(c, p, alpha);
+            } else {
+                drawIcicles(c, p, alpha);
+                drawCap(c, p, alpha);
+            }
+        }
+    }
+
+    /** Spring: grass along the top outline, flowers on stems, a dew drop underneath. */
+    private void drawGarden(Canvas c, Pad p, int alpha) {
+        float g = Math.min(1f, growth * p.growRate);
+        if (g < 0.02f) return;
+        int n = p.snow.length;
+        float rad = p.r.width() * cornerFrac;
+        for (Path path : grassPaths) path.rewind();
+        for (int i = 0; i < p.bladeX.length; i++) {
+            float fx = p.bladeX[i];
+            int col = Math.min(n - 1, Math.round(fx * (n - 1)));
+            float steep = rad <= 0 ? 0 : Math.min(1f, p.drop[col] / (rad * 0.6f));
+            float h = p.bladeH[i] * g * (1f - steep * 0.85f);
+            if (h < 0.6f * dp) continue;
+            float x = p.r.left + p.r.width() * fx;
+            float base = p.r.top + p.drop[col] + 1.2f * dp;
+            float sway = (float) Math.sin(time * 2f + x * 0.05f) * 1.2f * dp + wind * 2 * dp;
+            float half = 1.1f * dp;
+            Path path = grassPaths[i % 3];
+            path.moveTo(x - half, base);
+            path.quadTo(x + sway * 0.4f, base - h * 0.6f, x + p.bladeLean[i] + sway, base - h);
+            path.quadTo(x + sway * 0.4f, base - h * 0.6f, x + half, base);
+            path.close();
+        }
+        for (int i = 0; i < 3; i++) {
+            grassPaints[i].setAlpha(alpha);
+            c.drawPath(grassPaths[i], grassPaints[i]);
+        }
+        stem.setAlpha(alpha);
+        for (int i = 0; i < p.flowerX.length; i++) {
+            float open = (g - p.flowerAt[i]) / 0.12f;
+            if (open <= -1f) continue;
+            float x = p.r.left + p.r.width() * p.flowerX[i];
+            float base = p.r.top + 1 * dp;
+            float sway = (float) Math.sin(time * 1.5f + i * 2f) * 1.5f * dp + wind * 3 * dp;
+            float h = p.flowerH[i] * Math.min(1f, 0.4f + g * 0.6f);
+            c.drawLine(x, base, x + sway, base - h, stem);
+            Meadow.drawFlower(c, x + sway, base - h, p.flowerColor[i], p.flowerKind[i],
+                    Math.max(0, Math.min(1, open)), alpha, petal, center, dp);
+        }
+        // dew drops under the icon sparkle in the morning light
+        if (g > 0.2f) {
+            for (int i = 0; i < p.dewX.length; i++) {
+                float x = p.r.left + p.r.width() * p.dewX[i];
+                float y = p.r.bottom - edgeDrop(p.r, x) + 1.8f * dp;
+                float pulse = 0.6f + 0.4f * (float) Math.sin(time * 2.5f + i * 1.7f);
+                dew.setAlpha((int) (alpha * 0.8f));
+                c.drawCircle(x, y, 1.6f * dp, dew);
+                dewShine.setAlpha((int) (alpha * pulse));
+                c.drawCircle(x - 0.5f * dp, y - 0.5f * dp, 0.6f * dp, dewShine);
+            }
         }
     }
 

@@ -207,7 +207,14 @@ public class MainActivity extends Activity
         for (Season s : Season.values()) {
             TextView chip = chip(s.ready ? s.title : s.title + " · скоро", false);
             chip.setOnClickListener(v -> {
-                if (s.ready) prefs.edit().putString(Prefs.SEASON, s.name()).apply();
+                if (s.ready && Season.current(prefs) != s) {
+                    SharedPreferences.Editor ed = prefs.edit().putString(Prefs.SEASON, s.name());
+                    if (s == Season.SPRING) ed.putLong(Prefs.SPRING_SINCE, System.currentTimeMillis());
+                    ed.apply();
+                    toast(s == Season.SPRING
+                            ? "Весна! Трава и цветы на иконках будут расти постепенно 🌱"
+                            : s.title + "!");
+                }
                 else toast(s.title + " появится в следующих версиях: " + s.description.toLowerCase());
             });
             refreshers.add(() -> styleChip(chip, Season.current(prefs) == s, s.ready ? s.accent : SUB));
@@ -229,13 +236,14 @@ public class MainActivity extends Activity
         Prefs.applyTo(heroSnow.engine, prefs, false);
         heroSnow.engine.density = 0.9f;
         heroSnow.engine.maxDriftDp = 26f;
+        heroSnow.engine.growthOverride = 1f; // the preview shows the garden in full bloom
         hero.addView(heroSnow, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout heroText = column();
         heroText.setPadding(px(20), px(20), px(20), px(20));
-        TextView title = text(Season.WINTER.title, 36, Color.WHITE, true);
+        TextView title = text("", 36, Color.WHITE, true);
         heroText.addView(title);
-        TextView sub = text(Season.WINTER.description, 14, 0xFFC9D6F0, false);
+        TextView sub = text("", 14, 0xFFC9D6F0, false);
         heroText.addView(sub, margins(-1, -2, 0, 4, 60, 0));
         View spacer = new View(this);
         heroText.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -247,8 +255,15 @@ public class MainActivity extends Activity
         heroText.addView(heroButton, new LinearLayout.LayoutParams(-1, px(52)));
         hero.addView(heroText, new FrameLayout.LayoutParams(-1, -1));
         refreshers.add(() -> {
+            Season season = Season.current(prefs);
+            title.setText(season.title);
+            sub.setText(season.description);
+            heroBg.setColors(season == Season.SPRING
+                    ? new int[]{0xFF2F6B5A, 0xFF1B3B38}
+                    : new int[]{0xFF243A6E, 0xFF15213F});
             boolean on = OverlayService.isRunning();
-            heroButton.setText(on ? "Остановить снег" : "Включить снег на экране");
+            heroButton.setText(on ? "Остановить" : (season == Season.SPRING
+                    ? "Включить весну на экране" : "Включить снег на экране"));
             heroButton.setTextColor(on ? TEXT : 0xFF0E1424);
             heroButton.setBackground(round(on ? 0x33FFFFFF : Color.WHITE, 16, 0));
         });
@@ -261,22 +276,27 @@ public class MainActivity extends Activity
 
         LinearLayout grid = column();
         addTileRow(grid,
-                tile("❄", "Снег на экране", () -> "Поверх всех приложений",
+                tile(() -> spring() ? "🌸" : "❄", () -> spring() ? "Весна на экране" : "Снег на экране",
+                        () -> spring() ? "Лепестки и птички на рабочем столе" : "Поверх всех приложений",
                         OverlayService::isRunning, () -> setSnow(!OverlayService.isRunning())),
                 tile("☁", "Погода как на улице",
-                        () -> Prefs.bool(prefs, Prefs.WEATHER_ON) ? Weather.summary(prefs) : "Снег по реальной погоде",
+                        () -> Prefs.bool(prefs, Prefs.WEATHER_ON) ? Weather.summary(prefs)
+                                : (spring() ? "Дождь и ветер по реальной погоде" : "Снег по реальной погоде"),
                         () -> Prefs.bool(prefs, Prefs.WEATHER_ON), this::toggleWeather));
         addTileRow(grid,
-                tile("▁", "Сугробы", () -> "Копятся внизу экрана",
+                tile(() -> spring() ? "🌼" : "▁", () -> spring() ? "Лужайка" : "Сугробы",
+                        () -> spring() ? "Трава и цветы внизу экрана" : "Копятся внизу экрана",
                         () -> Prefs.bool(prefs, Prefs.DRIFTS_ON), () -> toggle(Prefs.DRIFTS_ON)),
-                tile("⌂", "Снег на шторке", () -> "Шапка снега и сосульки сверху",
-                        () -> Prefs.bool(prefs, Prefs.LEDGE_ON), () -> toggle(Prefs.LEDGE_ON)));
+                tile(() -> spring() ? "🐦" : "⌂", () -> spring() ? "Птички" : "Снег на шторке",
+                        () -> spring() ? "Летают и садятся на иконки" : "Шапка снега и сосульки сверху",
+                        () -> Prefs.bool(prefs, spring() ? Prefs.BIRDS_ON : Prefs.LEDGE_ON),
+                        () -> toggle(spring() ? Prefs.BIRDS_ON : Prefs.LEDGE_ON)));
         addTileRow(grid,
-                tile("🐈", "Котик", () -> "Гуляет по сугробам",
+                tile("🐈", "Котик", () -> spring() ? "Охотится на птичек" : "Гуляет по сугробам",
                         () -> Prefs.bool(prefs, Prefs.CAT_ON), () -> toggle(Prefs.CAT_ON)),
-                tile("📳", "Движение", () -> "Наклон — ветер, встряска — сдуть снег",
+                tile("📳", "Движение", () -> spring() ? "Встряска — птички разлетаются" : "Наклон — ветер, встряска — сдуть снег",
                         () -> Prefs.bool(prefs, Prefs.MOTION_ON), () -> toggle(Prefs.MOTION_ON)));
-        addTileRow(grid,
+        LinearLayout nyRow = addTileRow(grid,
                 tile("🎄", "Новый год", () -> "Гирлянда и салют в полночь",
                         () -> Prefs.bool(prefs, Prefs.GARLAND_ON) || Prefs.bool(prefs, Prefs.FIREWORKS_ON),
                         () -> {
@@ -285,8 +305,10 @@ public class MainActivity extends Activity
                         }),
                 tile("🎆", "Салют сейчас", () -> "Посмотреть, как будет в полночь",
                         () -> false, this::launchFireworks));
+        refreshers.add(() -> nyRow.setVisibility(spring() ? View.GONE : View.VISIBLE));
         col.addView(grid);
-        col.addView(buildCountdownCard(), margins(-1, -2, 0, 0, 0, 10));
+        View countdown = buildCountdownCard();
+        col.addView(countdown, margins(-1, -2, 0, 0, 0, 10));
 
         col.addView(buildIconsCard(), margins(-1, -2, 0, 0, 0, 10));
         col.addView(buildWhereCard(), margins(-1, -2, 0, 0, 0, 10));
@@ -421,7 +443,7 @@ public class MainActivity extends Activity
                             ? d + " " + plural(d, "день", "дня", "дней") + " " + h + " ч " + m + " мин"
                             : String.format(java.util.Locale.US, "%02d:%02d:%02d", h, m, sec));
                 }
-                c.setVisibility(Prefs.bool(prefs, Prefs.FIREWORKS_ON) || Prefs.bool(prefs, Prefs.GARLAND_ON)
+                c.setVisibility(!spring() && (Prefs.bool(prefs, Prefs.FIREWORKS_ON) || Prefs.bool(prefs, Prefs.GARLAND_ON))
                         ? View.VISIBLE : View.GONE);
                 c.postDelayed(this, 1000);
             }
@@ -441,17 +463,22 @@ public class MainActivity extends Activity
 
     private View buildIconsCard() {
         LinearLayout c = card();
-        c.addView(text("Снег и сосульки на иконках", 17, TEXT, true));
+        TextView head = text("", 17, TEXT, true);
+        c.addView(head);
         TextView desc = text("", 13, SUB, false);
         c.addView(desc, margins(-1, -2, 0, 4, 0, 8));
         Button enable = smallButton("Включить в спец. возможностях", v -> askAccessibility());
         c.addView(enable, margins(-1, px(46), 0, 0, 0, 0));
         refreshers.add(() -> {
             boolean on = IconSurfaces.connected;
+            head.setText(spring() ? "Трава и цветы на иконках" : "Снег и сосульки на иконках");
             desc.setText(on
                     ? (Prefs.bool(prefs, Prefs.ICONS_ON)
-                        ? "Работает: на иконках рабочего стола копится снег, а снизу растут сосульки. "
-                          + "Если снег лежит не точно на иконках — подстройте в «Эффектах»."
+                        ? (spring()
+                            ? "Работает: на иконках прорастает трава, распускаются цветы, а птички садятся отдохнуть. "
+                              + gardenProgress()
+                            : "Работает: на иконках рабочего стола копится снег, а снизу растут сосульки. "
+                              + "Если снег лежит не точно на иконках — подстройте в «Эффектах».")
                         : "Выключено в разделе «Эффекты».")
                     : "Android не сообщает приложениям, где стоят иконки. Kiwi может узнать это через "
                       + "«Специальные возможности» — тогда снег будет ложиться на иконки, а прятаться в "
@@ -717,6 +744,33 @@ public class MainActivity extends Activity
         s.addView(toggleRow("Наклон и встряска телефона", Prefs.MOTION_ON));
         s.addView(toggleRow("Плавность 60 FPS (тратит больше батареи)", Prefs.FPS60));
         col.addView(s, margins(-1, -2, 0, 12, 0, 0));
+
+        LinearLayout sp = card();
+        sp.addView(text("🌸 Весна", 15, TEXT, true));
+        sp.addView(text("За сколько трава и цветы вырастут полностью:", 12, SUB, false), margins(-1, -2, 0, 2, 0, 8));
+        LinearLayout speeds = new LinearLayout(this);
+        int[] hours = {1, 3, 12, 24};
+        String[] hourNames = {"1 час", "3 часа", "12 часов", "Сутки"};
+        for (int i = 0; i < hours.length; i++) {
+            int hv = hours[i];
+            TextView chip = chip(hourNames[i], false);
+            chip.setOnClickListener(v -> prefs.edit().putInt(Prefs.GROW_HOURS, hv).apply());
+            refreshers.add(() -> styleChip(chip, prefs.getInt(Prefs.GROW_HOURS, 3) == hv, 0xFFFFA8C8));
+            speeds.addView(chip, margins(-2, -2, 0, 0, 8, 0));
+        }
+        android.widget.HorizontalScrollView speedScroll = new android.widget.HorizontalScrollView(this);
+        speedScroll.setHorizontalScrollBarEnabled(false);
+        speedScroll.addView(speeds);
+        sp.addView(speedScroll, margins(-1, -2, 0, 0, 0, 6));
+        TextView progress = text("", 13, SUB, false);
+        sp.addView(progress, margins(-1, -2, 0, 4, 0, 4));
+        refreshers.add(() -> progress.setText(gardenProgress()));
+        sp.addView(toggleRow("Птички", Prefs.BIRDS_ON));
+        sp.addView(smallButton("Посадить сад заново", v -> {
+            prefs.edit().putLong(Prefs.SPRING_SINCE, System.currentTimeMillis()).apply();
+            toast("Сад начал расти заново 🌱");
+        }), margins(-1, px(44), 0, 6, 0, 0));
+        col.addView(sp, margins(-1, -2, 0, 12, 0, 0));
 
         LinearLayout ic = card();
         ic.addView(text("Подстройка иконок", 15, TEXT, true));
@@ -1001,18 +1055,25 @@ public class MainActivity extends Activity
     }
 
     private View tile(String icon, String title, Text subtitle, Flag on, Runnable click) {
+        return tile(() -> icon, () -> title, subtitle, on, click);
+    }
+
+    /** A tile whose icon and title can change (e.g. with the season). */
+    private View tile(Text icon, Text title, Text subtitle, Flag on, Runnable click) {
         LinearLayout t = column();
         t.setPadding(px(14), px(14), px(14), px(14));
         t.setMinimumHeight(px(118));
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(text(icon, 20, ACCENT, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView iconView = text("", 20, ACCENT, false);
+        head.addView(iconView, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView badge = text("Вкл", 11, 0xFFCFE6FF, true);
         badge.setPadding(px(8), px(2), px(8), px(2));
         badge.setBackground(round(0xFF2D5A8C, 10, 0));
         head.addView(badge);
         t.addView(head);
-        t.addView(text(title, 15, TEXT, true), margins(-1, -2, 0, 10, 0, 2));
+        TextView titleView = text("", 15, TEXT, true);
+        t.addView(titleView, margins(-1, -2, 0, 10, 0, 2));
         TextView sub = text("", 12, SUB, false);
         t.addView(sub);
         t.setOnClickListener(v -> {
@@ -1024,15 +1085,32 @@ public class MainActivity extends Activity
             badge.setVisibility(v ? View.VISIBLE : View.INVISIBLE);
             t.setBackground(round(v ? CARD_ON : CARD, 18, v ? 0xFF3C6AA8 : STROKE));
             sub.setText(subtitle.get());
+            iconView.setText(icon.get());
+            titleView.setText(title.get());
         });
         return t;
     }
 
-    private void addTileRow(LinearLayout parent, View a, View b) {
+    /** "Сад вырос на 40%" for the spring garden. */
+    private String gardenProgress() {
+        if (!spring()) return "Включите весну на главном экране, чтобы сад начал расти.";
+        long since = prefs.getLong(Prefs.SPRING_SINCE, 0);
+        if (since == 0) return "";
+        float hours = (System.currentTimeMillis() - since) / 3_600_000f;
+        int pct = Math.round(Math.min(1f, hours / Math.max(1, prefs.getInt(Prefs.GROW_HOURS, 3))) * 100);
+        return pct >= 100 ? "Сад в полном цвету 🌷" : "Сад вырос на " + pct + "% 🌱";
+    }
+
+    private boolean spring() {
+        return Season.current(prefs) == Season.SPRING;
+    }
+
+    private LinearLayout addTileRow(LinearLayout parent, View a, View b) {
         LinearLayout row = new LinearLayout(this);
         row.addView(a, new LinearLayout.LayoutParams(0, -1, 1f));
         row.addView(b, margins(0, -1, 10, 0, 0, 0, 1f));
         parent.addView(row, margins(-1, -2, 0, 0, 0, 10));
+        return row;
     }
 
     // ------------------------------------------------------------------ view helpers

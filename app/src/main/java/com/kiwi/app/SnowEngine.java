@@ -36,6 +36,17 @@ public final class SnowEngine {
     public float maxDriftDp = 64f;
     public float density = 1f;       // flake count multiplier (previews use fewer)
 
+    // ---- spring ----
+    public Season season = Season.WINTER;
+    public boolean birdsEnabled = true;
+    public long springSince = 0;      // when the garden started growing (ms)
+    public float growHours = 3f;      // hours to grow from sprouts to full bloom
+    public float growthOverride = -1; // previews: fixed growth 0..1
+    private float growth;
+    private float growthCheck;
+    private static final int[] PETALS = {0xFFFFC1D6, 0xFFFFD9E6, 0xFFF9A3C2, 0xFFFFF0F6};
+    private final Paint petalPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
     private static final int MAX = 800;
     private static final float MAX_LEDGE_DP = 11f;
 
@@ -75,6 +86,8 @@ public final class SnowEngine {
     private final Cat cat;
     public final IconSnow icons;
     public final NewYear newYear;
+    private final Meadow meadow;
+    private final Birds birds;
 
     public SnowEngine(float dp) {
         this.dp = dp;
@@ -90,6 +103,25 @@ public final class SnowEngine {
         cat = new Cat(dp);
         icons = new IconSnow(dp);
         newYear = new NewYear(dp);
+        meadow = new Meadow(dp);
+        birds = new Birds(dp);
+    }
+
+    public boolean isSpring() {
+        return season == Season.SPRING;
+    }
+
+    /** Switches season; snow piles from winter do not carry over into spring. */
+    public void setSeason(Season s) {
+        if (s != season) {
+            season = s;
+            clearDrifts();
+        }
+    }
+
+    /** Top of the meadow grass at x (where birds stand). */
+    float meadowTop(float x) {
+        return h - bottomInset - (4 + 10 * growth) * dp;
     }
 
     /** Fireworks for the given number of seconds (also runs by itself at New Year's midnight). */
@@ -145,7 +177,7 @@ public final class SnowEngine {
         if (w == 0) return 0;
         float areaDp = (w / dp) * (h / dp);
         float areaFactor = areaDp / (400f * 860f);
-        int base = mode == MODE_RAIN ? 260 : 380;
+        int base = mode == MODE_RAIN ? 260 : (isSpring() ? 170 : 380);
         int n = (int) (intensity * base * areaFactor * density);
         return Math.max(0, Math.min(MAX, n));
     }
@@ -156,6 +188,9 @@ public final class SnowEngine {
         if (mode == MODE_RAIN) {
             fr[i] = (0.6f + depth * 0.8f) * dp;
             fv[i] = (650f + depth * 450f) * dp;
+        } else if (isSpring()) {
+            fr[i] = (2.2f + depth * 2.6f) * dp * sizeScale;
+            fv[i] = (26f + depth * 34f + rnd.nextFloat() * 8f) * dp;
         } else {
             fr[i] = (1.1f + depth * 3.4f) * dp * sizeScale;
             fv[i] = (32f + depth * 55f + rnd.nextFloat() * 10f) * dp;
@@ -163,7 +198,7 @@ public final class SnowEngine {
         fx[i] = rnd.nextFloat() * w;
         fy[i] = anywhere ? rnd.nextFloat() * h : -fr[i] - rnd.nextFloat() * 40f * dp;
         fph[i] = rnd.nextFloat() * 6.283f;
-        famp[i] = (6f + rnd.nextFloat() * 22f) * dp * (0.5f + depth);
+        famp[i] = (6f + rnd.nextFloat() * 22f) * dp * (0.5f + depth) * (isSpring() ? 1.8f : 1f);
         ffreq[i] = 0.6f + rnd.nextFloat() * 1.4f;
     }
 
@@ -215,7 +250,7 @@ public final class SnowEngine {
             if (col >= cols) col = cols - 1;
 
             // Snow cap under the status bar: a small share of flakes gets caught on it.
-            if (ledgeEnabled && mode == MODE_SNOW && ledgeY > 0) {
+            if (ledgeEnabled && mode == MODE_SNOW && !isSpring() && ledgeY > 0) {
                 float surface = ledgeY - ledge[col];
                 if (prevY < surface && fy[i] >= surface && rnd.nextFloat() < 0.07f) {
                     if (ledge[col] < maxLedge) deposit(ledge, col, fr[i], maxLedge);
@@ -232,7 +267,9 @@ public final class SnowEngine {
             if (driftsEnabled) {
                 float surface = bottom - drift[col];
                 if (fy[i] >= surface) {
-                    if (mode == MODE_SNOW) {
+                    if (isSpring()) {
+                        // petals just settle into the grass
+                    } else if (mode == MODE_SNOW) {
                         if (drift[col] < maxDrift) deposit(drift, col, fr[i], maxDrift);
                     } else {
                         drift[col] = Math.max(0f, drift[col] - 0.25f * dp); // rain washes snow away
@@ -266,6 +303,38 @@ public final class SnowEngine {
         }
         if (!driftsEnabled) java.util.Arrays.fill(drift, 0f);
         if (!ledgeEnabled) java.util.Arrays.fill(ledge, 0f);
+
+        // spring: garden growth, birds, the cat goes after birds on the meadow
+        growthCheck -= dt;
+        if (growthCheck <= 0) {
+            growthCheck = 2f;
+            if (growthOverride >= 0) {
+                growth = growthOverride;
+            } else if (springSince > 0) {
+                float hours = (System.currentTimeMillis() - springSince) / 3_600_000f;
+                growth = Math.max(0f, Math.min(1f, hours / Math.max(0.05f, growHours)));
+            } else {
+                growth = 0f;
+            }
+        }
+        icons.spring = isSpring();
+        icons.growth = growth;
+        icons.time = time;
+        icons.wind = (userWind + weatherWind) * 0.5f + tiltWind * 0.5f;
+        if (isSpring()) {
+            birds.enabled = birdsEnabled;
+            if (shakeTimer > 0) birds.scare();
+            birds.update(dt, w, h, this, mode == MODE_RAIN);
+            if (catEnabled) {
+                float prey = birds.groundBirdNear(cat.x(), 170 * dp);
+                cat.chaseX = prey;
+                if (!Float.isNaN(prey)) birds.startleNear(cat.x(), 36 * dp);
+            }
+        } else {
+            birds.enabled = false;
+            birds.update(dt, w, h, this, false);
+            cat.chaseX = Float.NaN;
+        }
 
         if (catEnabled) cat.update(dt, w, this, rnd);
         newYear.update(dt, w, h);
@@ -329,6 +398,21 @@ public final class SnowEngine {
                 float len = 0.022f;
                 c.drawLine(fx[i], fy[i], fx[i] - vx * len, fy[i] - fv[i] * len, rainPaint);
             }
+        } else if (isSpring()) {
+            float maxR = 4.8f * dp * sizeScale;
+            for (int i = 0; i < active; i++) {
+                float depth = Math.min(1f, fr[i] / maxR);
+                float r = fr[i];
+                float ang = fph[i] + time * ffreq[i] * 1.3f;
+                float flip = Math.max(0.25f, Math.abs((float) Math.cos(time * ffreq[i] * 1.7f + fph[i])));
+                petalPaint.setColor(PETALS[i & 3]);
+                petalPaint.setAlpha((int) (ga * (0.6f + depth * 0.4f)));
+                c.save();
+                c.translate(fx[i], fy[i]);
+                c.rotate((float) Math.toDegrees(ang));
+                c.drawOval(-r * 1.5f, -r * 0.9f * flip, r * 1.5f, r * 0.9f * flip, petalPaint);
+                c.restore();
+            }
         } else {
             float maxR = 4.5f * dp * sizeScale;
             for (int i = 0; i < active; i++) {
@@ -343,6 +427,13 @@ public final class SnowEngine {
         }
 
         icons.draw(c, ga);
+        if (isSpring()) {
+            if (driftsEnabled) meadow.draw(c, w, h - bottomInset, growth, time,
+                    (userWind + weatherWind) * 0.5f + tiltWind * 0.5f, ga);
+            if (catEnabled) cat.draw(c, this, ga);
+            birds.draw(c, ga);
+            return;
+        }
         if (driftsEnabled) drawPile(c, drift, h - bottomInset, true, ga);
         if (ledgeEnabled && topInset > 0) {
             drawPile(c, ledge, topInset, false, ga);

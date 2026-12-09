@@ -19,6 +19,12 @@ final class Cat {
     private float legPhase;
     private float t;
     private float snowOnBack; // white cap that grows while the cat sits still
+    /** Spring: x of a bird on the meadow to sneak up on, or NaN. */
+    float chaseX = Float.NaN;
+
+    float x() {
+        return x;
+    }
 
     private final Paint body = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint dark = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -64,8 +70,13 @@ final class Cat {
     void update(float dt, int w, SnowEngine e, Random rnd) {
         t += dt;
         timer -= dt;
+        if (!Float.isNaN(chaseX) && Math.abs(chaseX - x) > 20 * u) {
+            if (state != WALK) state = WALK;
+            dir = chaseX > x ? 1 : -1;
+            timer = Math.max(timer, 2f);
+        }
         if (state == WALK) {
-            float speed = 30f * u;
+            float speed = (Float.isNaN(chaseX) ? 30f : 48f) * u;
             float ahead = e.driftAt(x + dir * 12 * u) - e.driftAt(x);
             if (ahead > 0) speed *= 0.65f; // climbing up a drift is slower
             x += dir * speed * dt;
@@ -79,7 +90,7 @@ final class Cat {
                 timer = state == SIT ? 3f + rnd.nextFloat() * 5f : 6f + rnd.nextFloat() * 8f;
             }
         } else {
-            if (e.mode == SnowEngine.MODE_SNOW && e.intensity > 0.05f) {
+            if (e.mode == SnowEngine.MODE_SNOW && !e.isSpring() && e.intensity > 0.05f) {
                 snowOnBack = Math.min(1f, snowOnBack + dt * 0.04f * (0.5f + e.intensity));
             }
             if (timer <= 0) {
