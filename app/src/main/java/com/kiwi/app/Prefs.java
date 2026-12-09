@@ -17,7 +17,7 @@ public final class Prefs {
     public static final String GARLAND_ON = "garland_on";
     public static final String BIRDS_ON = "birds_on";
     public static final String SPRING_SINCE = "spring_since"; // ms when the garden started
-    public static final String GROW_HOURS = "grow_hours";     // hours to full bloom
+    public static final String GROW_MINUTES = "grow_minutes"; // minutes to full bloom
     public static final String FIREWORKS_ON = "fireworks_on";
     public static final String ICON_SHAPE = "icon_shape";   // 0 square, 1 rounded, 2 round
     public static final String WEATHER_ON = "weather_on";
@@ -106,7 +106,7 @@ public final class Prefs {
         e.newYear.garland = winter && bool(p, GARLAND_ON);
         e.birdsEnabled = bool(p, BIRDS_ON);
         e.springSince = p.getLong(SPRING_SINCE, 0);
-        e.growHours = p.getInt(GROW_HOURS, 3);
+        e.growHours = growMinutes(p) / 60f;
         e.newYear.midnightShow = bool(p, FIREWORKS_ON);
         int shape = p.getInt(ICON_SHAPE, 1);
         e.icons.cornerFrac = IconSnow.SHAPES[Math.max(0, Math.min(IconSnow.SHAPES.length - 1, shape))];
@@ -129,6 +129,10 @@ public final class Prefs {
             e.meltRate = temp > 0 ? 0.25f + temp * 0.12f : 0f;
         }
         e.intensity = clamp(intensity, 0f, 1f);
+    }
+
+    public static int growMinutes(SharedPreferences p) {
+        return p.getInt(GROW_MINUTES, 30);
     }
 
     public static float clamp(float v, float lo, float hi) {

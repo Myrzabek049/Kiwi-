@@ -749,13 +749,13 @@ public class MainActivity extends Activity
         sp.addView(text("🌸 Весна", 15, TEXT, true));
         sp.addView(text("За сколько трава и цветы вырастут полностью:", 12, SUB, false), margins(-1, -2, 0, 2, 0, 8));
         LinearLayout speeds = new LinearLayout(this);
-        int[] hours = {1, 3, 12, 24};
-        String[] hourNames = {"1 час", "3 часа", "12 часов", "Сутки"};
-        for (int i = 0; i < hours.length; i++) {
-            int hv = hours[i];
-            TextView chip = chip(hourNames[i], false);
-            chip.setOnClickListener(v -> prefs.edit().putInt(Prefs.GROW_HOURS, hv).apply());
-            refreshers.add(() -> styleChip(chip, prefs.getInt(Prefs.GROW_HOURS, 3) == hv, 0xFFFFA8C8));
+        int[] minutes = {10, 30, 60, 180};
+        String[] minuteNames = {"10 мин", "30 мин", "1 час", "3 часа"};
+        for (int i = 0; i < minutes.length; i++) {
+            int mv = minutes[i];
+            TextView chip = chip(minuteNames[i], false);
+            chip.setOnClickListener(v -> prefs.edit().putInt(Prefs.GROW_MINUTES, mv).apply());
+            refreshers.add(() -> styleChip(chip, Prefs.growMinutes(prefs) == mv, 0xFFFFA8C8));
             speeds.addView(chip, margins(-2, -2, 0, 0, 8, 0));
         }
         android.widget.HorizontalScrollView speedScroll = new android.widget.HorizontalScrollView(this);
@@ -1096,8 +1096,9 @@ public class MainActivity extends Activity
         if (!spring()) return "Включите весну на главном экране, чтобы сад начал расти.";
         long since = prefs.getLong(Prefs.SPRING_SINCE, 0);
         if (since == 0) return "";
-        float hours = (System.currentTimeMillis() - since) / 3_600_000f;
-        int pct = Math.round(Math.min(1f, hours / Math.max(1, prefs.getInt(Prefs.GROW_HOURS, 3))) * 100);
+        float minutes = (System.currentTimeMillis() - since) / 60_000f;
+        float t = Math.min(1f, minutes / Math.max(1, Prefs.growMinutes(prefs)));
+        int pct = Math.round((float) Math.sqrt(t) * 100);
         return pct >= 100 ? "Сад в полном цвету 🌷" : "Сад вырос на " + pct + "% 🌱";
     }
 

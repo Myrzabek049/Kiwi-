@@ -307,12 +307,14 @@ public final class SnowEngine {
         // spring: garden growth, birds, the cat goes after birds on the meadow
         growthCheck -= dt;
         if (growthCheck <= 0) {
-            growthCheck = 2f;
+            growthCheck = 1f;
             if (growthOverride >= 0) {
                 growth = growthOverride;
             } else if (springSince > 0) {
                 float hours = (System.currentTimeMillis() - springSince) / 3_600_000f;
-                growth = Math.max(0f, Math.min(1f, hours / Math.max(0.05f, growHours)));
+                float t = Math.max(0f, Math.min(1f, hours / Math.max(0.05f, growHours)));
+                // fast start: sprouts show up in the first minutes, then the garden fills in
+                growth = (float) Math.sqrt(t);
             } else {
                 growth = 0f;
             }
